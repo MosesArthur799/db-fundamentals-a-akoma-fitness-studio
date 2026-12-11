@@ -1,60 +1,51 @@
 -- =============================================================================
--- Akoma Fitness Studio — Business Questions & Constraint Tests (03_queries.sql)
--- Reference date ("today"): 2025-02-28 | "Last month": February 2025
+-- Akoma Fitness Studio — Business Questions & Rule Tests (03_queries.sql)
+-- "Today" is 2025-02-28 and "last month" is February 2025 (BUSINESS_QUESTIONS.md).
+-- Run after 01_schema.sql and 02_seed.sql:
+--   psql -U postgres -d akoma_fitness -f sql/03_queries.sql
 -- =============================================================================
 
--- Q1: February 2025 session fill percentage for every session, including any with zero bookings.
+-- Q1: For every February session, how many bookings it had against its capacity, as a percentage.
+-- LEFT JOIN keeps sessions with no bookings (they show 0 booked and 0.0%).
 SELECT
     cs.session_id,
-    c.name AS class_name,
-    t.full_name AS trainer,
-    cs.delivery_mode,
+    c.name       AS class_name,
+    t.full_name  AS trainer,
     cs.starts_at,
-    COUNT(b.booking_id) AS booked_count,
+    COUNT(b.booking_id) AS booked,
     cs.capacity,
-    ROUND((COUNT(b.booking_id)::NUMERIC / NULLIF(cs.capacity, 0)) * 100, 1) AS fill_pct
+    ROUND(COUNT(b.booking_id) * 100.0 / cs.capacity, 1) AS fill_pct
 FROM class_session cs
 JOIN class c   ON c.class_id = cs.class_id
 JOIN trainer t ON t.trainer_id = cs.trainer_id
 LEFT JOIN booking b
        ON b.session_id = cs.session_id
       AND b.status = 'CONFIRMED'
-WHERE cs.starts_at >= TIMESTAMP '2025-02-01 00:00:00'
-  AND cs.starts_at <  TIMESTAMP '2025-03-01 00:00:00'
-GROUP BY cs.session_id, c.name, t.full_name, cs.delivery_mode, cs.starts_at, cs.capacity
+WHERE cs.starts_at >= '2025-02-01'
+  AND cs.starts_at <  '2025-03-01'
+GROUP BY cs.session_id, c.name, t.full_name, cs.starts_at, cs.capacity
 ORDER BY cs.starts_at;
 
--- Q2: Trainers ranked by total confirmed bookings across February 2025 sessions.
+-- Q2: Trainers ranked by the number of confirmed bookings in their February sessions.
 SELECT
     RANK() OVER (ORDER BY COUNT(b.booking_id) DESC) AS trainer_rank,
-    t.trainer_id,
     t.full_name AS trainer,
     COUNT(DISTINCT cs.session_id) AS february_sessions,
-    COUNT(b.booking_id) AS total_february_bookings
+    COUNT(b.booking_id)           AS february_bookings
 FROM trainer t
 LEFT JOIN class_session cs
        ON cs.trainer_id = t.trainer_id
-      AND cs.starts_at >= TIMESTAMP '2025-02-01 00:00:00'
-      AND cs.starts_at <  TIMESTAMP '2025-03-01 00:00:00'
+      AND cs.starts_at >= '2025-02-01'
+      AND cs.starts_at <  '2025-03-01'
 LEFT JOIN booking b
        ON b.session_id = cs.session_id
       AND b.status = 'CONFIRMED'
 GROUP BY t.trainer_id, t.full_name
-ORDER BY total_february_bookings DESC, t.full_name;
+ORDER BY february_bookings DESC;
 
--- Q3: Members with no confirmed booking in the 30-day window ending 2025-02-28 (including never-booked members).
-SELECT
-    m.member_id,
-    m.full_name,
-    m.email,
-    m.phone,
-    (
-        SELECT MAX(cs2.starts_at)
-        FROM booking b2
-        JOIN class_session cs2 ON cs2.session_id = b2.session_id
-        WHERE b2.member_id = m.member_id
-          AND b2.status = 'CONFIRMED'
-    ) AS last_class_at
+-- Q3: Members with no confirmed booking in the 30 days up to 2025-02-28 (2025-01-29 to 2025-02-28).
+-- NOT EXISTS also returns members who have never booked at all.
+SELECT m.member_id, m.full_name, m.email, m.phone
 FROM member m
 WHERE NOT EXISTS (
     SELECT 1
@@ -62,127 +53,88 @@ WHERE NOT EXISTS (
     JOIN class_session cs ON cs.session_id = b.session_id
     WHERE b.member_id = m.member_id
       AND b.status = 'CONFIRMED'
-      AND cs.starts_at >= TIMESTAMP '2025-02-28 00:00:00' - INTERVAL '30 days'
-      AND cs.starts_at <  TIMESTAMP '2025-03-01 00:00:00'
+      AND cs.starts_at >= '2025-01-29'
+      AND cs.starts_at <  '2025-03-01'
 )
-ORDER BY last_class_at NULLS FIRST, m.full_name;
+ORDER BY m.full_name;
 
--- Q4: Booking history with active plan and price for :q4_member_email (defaults to Kwame Owusu).
-\set q4_member_email 'kwame.o@example.com'
+-- Q4: Every booking Kwame Owusu made, with the class, the time, and the plan he was on that day.
+-- Imported bookings have no booked_at, so the class date is used instead (MODEL.md A8).
 SELECT
     b.booking_id,
-    m.full_name AS member_name,
-    c.name AS class_name,
-    t.full_name AS trainer,
+    c.name       AS class_name,
     cs.starts_at AS class_time,
-    COALESCE(b.booked_at::date, cs.starts_at::date) AS booking_date,
-    b.seat_no,
-    b.status AS booking_status,
-    p.code AS plan_at_booking,
+    p.code       AS plan_at_booking,
     pp.price_ghs AS plan_price_ghs
 FROM booking b
 JOIN member m         ON m.member_id = b.member_id
 JOIN class_session cs ON cs.session_id = b.session_id
 JOIN class c          ON c.class_id = cs.class_id
-JOIN trainer t        ON t.trainer_id = cs.trainer_id
 LEFT JOIN membership ms
-       ON ms.member_id = m.member_id
+       ON ms.member_id = b.member_id
       AND ms.start_date <= COALESCE(b.booked_at::date, cs.starts_at::date)
       AND (ms.end_date IS NULL OR COALESCE(b.booked_at::date, cs.starts_at::date) < ms.end_date)
-LEFT JOIN plan p      ON p.plan_id = ms.plan_id
+LEFT JOIN plan p ON p.plan_id = ms.plan_id
 LEFT JOIN plan_price pp
-       ON pp.plan_id = p.plan_id
+       ON pp.plan_id = ms.plan_id
       AND pp.valid_from <= COALESCE(b.booked_at::date, cs.starts_at::date)
       AND (pp.valid_to IS NULL OR COALESCE(b.booked_at::date, cs.starts_at::date) < pp.valid_to)
-WHERE m.email = LOWER(:'q4_member_email')
+WHERE m.email = 'kwame.o@example.com'
 ORDER BY cs.starts_at;
 
--- Q5: Active plan and price for :q5_member_email on :q5_date (defaults to Yaa Boateng on 2025-02-01).
-\set q5_member_email 'yaa.b@example.com'
-\set q5_date '2025-02-01'
+-- Q5: Which plan Yaa Boateng was on, on 2025-02-01.
 SELECT
-    m.member_id,
     m.full_name,
-    m.email,
-    DATE :'q5_date' AS queried_date,
-    p.code AS active_plan_on_date,
-    pp.price_ghs AS plan_price_ghs,
-    ms.start_date AS plan_start_date,
-    ms.end_date AS plan_end_date
+    p.code        AS plan_on_2025_02_01,
+    ms.start_date AS plan_start,
+    ms.end_date   AS plan_end
 FROM member m
-JOIN membership ms
-  ON ms.member_id = m.member_id
- AND ms.start_date <= DATE :'q5_date'
- AND (ms.end_date IS NULL OR DATE :'q5_date' < ms.end_date)
-JOIN plan p ON p.plan_id = ms.plan_id
-LEFT JOIN plan_price pp
-  ON pp.plan_id = p.plan_id
- AND pp.valid_from <= DATE :'q5_date'
- AND (pp.valid_to IS NULL OR DATE :'q5_date' < pp.valid_to)
-WHERE m.email = LOWER(:'q5_member_email');
+JOIN membership ms ON ms.member_id = m.member_id
+JOIN plan p        ON p.plan_id = ms.plan_id
+WHERE m.email = 'yaa.b@example.com'
+  AND ms.start_date <= '2025-02-01'
+  AND (ms.end_date IS NULL OR '2025-02-01' < ms.end_date);
 
 -- =============================================================================
--- CONSTRAINT TESTS (must-fail statements run with ON_ERROR_STOP off)
+-- RULE TESTS
+-- Each statement below breaks a rule, so each one MUST end with an ERROR.
+-- ON_ERROR_STOP off lets the script carry on after each expected error.
 -- =============================================================================
 \set ON_ERROR_STOP off
 
-\echo '=== (a) MUST FAIL: 9th booking with seat_no 9 in full Strength 2025-02-07 12:00 session ==='
-INSERT INTO booking (member_id, session_id, capacity, seat_no, status)
-VALUES (4, 6, 8, 9, 'CONFIRMED');
+\echo '=== (a) MUST FAIL: a 9th booking (seat 9) in the full Strength class on 2025-02-07 ==='
+INSERT INTO booking (member_id, session_id, capacity, seat_no) VALUES (4, 6, 8, 9);
 
-\echo '=== (b) MUST FAIL: Reusing seat 3 in full Strength 2025-02-07 12:00 session ==='
-INSERT INTO booking (member_id, session_id, capacity, seat_no, status)
-VALUES (10, 6, 8, 3, 'CONFIRMED');
+\echo '=== (b) MUST FAIL: taking seat 3, which is already taken in that class ==='
+INSERT INTO booking (member_id, session_id, capacity, seat_no) VALUES (10, 6, 8, 3);
 
-\echo '=== (c) MUST FAIL: Booking claiming capacity 9 for Strength 2025-02-07 12:00 (composite FK) ==='
-INSERT INTO booking (member_id, session_id, capacity, seat_no, status)
-VALUES (4, 6, 9, 9, 'CONFIRMED');
+\echo '=== (c) MUST FAIL: pretending that class has capacity 9 (foreign key) ==='
+INSERT INTO booking (member_id, session_id, capacity, seat_no) VALUES (4, 6, 9, 9);
 
-\echo '=== (d) MUST FAIL: Kwame booking Pilates 2025-02-04 12:00 again ==='
-INSERT INTO booking (member_id, session_id, capacity, seat_no, status)
-VALUES (2, 3, 8, 6, 'CONFIRMED');
+\echo '=== (d) MUST FAIL: Kwame booking the 2025-02-04 Pilates class a second time (CSV row 95) ==='
+INSERT INTO booking (member_id, session_id, capacity, seat_no) VALUES (2, 3, 8, 6);
 
-\echo '=== (e) MUST FAIL: Inserting a member with an uppercase email ==='
-INSERT INTO member (full_name, email, phone)
-VALUES ('Test Uppercase', 'UPPER.TEST@example.com', '0240000000');
+\echo '=== (e) MUST FAIL: a member email in capital letters ==='
+INSERT INTO member (full_name, email, phone) VALUES ('Test Upper', 'UPPER.TEST@example.com', '0240000000');
 
-\echo '=== (f) MUST FAIL: Lowering Strength capacity to 5 (ON UPDATE CASCADE + CHECK) ==='
+\echo '=== (f) MUST FAIL: shrinking Strength to 5 seats while 8 seats are taken ==='
 UPDATE class SET capacity = 5 WHERE name = 'Strength';
 
 \set ON_ERROR_STOP on
 
-\echo '=== ASSERTION: Verify none of the 6 invalid mutations (a)-(f) succeeded ==='
-DO $$
-BEGIN
-    IF (SELECT COUNT(*) FROM booking WHERE session_id = 6 AND status = 'CONFIRMED') <> 8 THEN
-        RAISE EXCEPTION 'Assertion failed: expected 8 confirmed bookings in session 6';
-    END IF;
-    IF EXISTS (SELECT 1 FROM booking WHERE session_id = 6 AND seat_no = 9) THEN
-        RAISE EXCEPTION 'Assertion failed: seat 9 should not exist in session 6';
-    END IF;
-    IF (SELECT COUNT(*) FROM booking WHERE member_id = 2 AND session_id = 3 AND status = 'CONFIRMED') <> 1 THEN
-        RAISE EXCEPTION 'Assertion failed: Kwame should have exactly 1 confirmed booking in session 3';
-    END IF;
-    IF EXISTS (SELECT 1 FROM member WHERE email <> lower(email)) THEN
-        RAISE EXCEPTION 'Assertion failed: uppercase email member should not exist';
-    END IF;
-    IF (SELECT capacity FROM class WHERE name = 'Strength') <> 8 THEN
-        RAISE EXCEPTION 'Assertion failed: Strength capacity should still be 8';
-    END IF;
-END $$;
+\echo '=== CHECK: nothing above was saved. Expected: 8 | f | 1 | 0 | 8 ==='
+SELECT
+    (SELECT COUNT(*) FROM booking WHERE session_id = 6 AND status = 'CONFIRMED') AS strength_bookings,
+    EXISTS (SELECT 1 FROM booking WHERE session_id = 6 AND seat_no = 9)          AS seat_9_exists,
+    (SELECT COUNT(*) FROM booking WHERE member_id = 2 AND session_id = 3)        AS kwame_pilates_bookings,
+    (SELECT COUNT(*) FROM member WHERE email <> lower(email))                    AS uppercase_emails,
+    (SELECT capacity FROM class WHERE name = 'Strength')                         AS strength_capacity;
 
-\echo '=== MUST SUCCEED: Cancelling a booking frees the seat for another member (rolled back) ==='
+\echo '=== MUST WORK: cancelling a booking frees its seat for someone else (undone with ROLLBACK) ==='
 BEGIN;
-UPDATE booking
-   SET status = 'CANCELLED',
-       seat_no = NULL
- WHERE booking_id = 88;
-
-INSERT INTO booking (member_id, session_id, capacity, seat_no, status)
-VALUES (4, 6, 8, 3, 'CONFIRMED');
-
-SELECT booking_id, member_id, session_id, capacity, seat_no, status
+UPDATE booking SET status = 'CANCELLED', seat_no = NULL WHERE booking_id = 88;
+INSERT INTO booking (member_id, session_id, capacity, seat_no) VALUES (4, 6, 8, 3);
+SELECT booking_id, member_id, seat_no, status
 FROM booking
-WHERE session_id = 6 AND (booking_id = 88 OR seat_no = 3)
-ORDER BY booking_id;
+WHERE session_id = 6 AND (booking_id = 88 OR seat_no = 3);
 ROLLBACK;

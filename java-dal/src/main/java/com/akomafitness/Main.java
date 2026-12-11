@@ -1,79 +1,57 @@
 package com.akomafitness;
 
 import com.akomafitness.dao.BookingDao;
-import com.akomafitness.dao.DataAccessException;
 import com.akomafitness.dao.MemberDao;
-import com.akomafitness.model.Booking;
 import com.akomafitness.model.Member;
 
+import java.sql.SQLException;
 import java.util.List;
-import java.util.logging.Logger;
 
+/**
+ * A small demo of the data-access layer.
+ * Run it after building the database with sql/01_schema.sql and sql/02_seed.sql.
+ */
 public class Main {
-    static {
-        System.setProperty("java.util.logging.SimpleFormatter.format", "[%4$s] %5$s%n");
-    }
 
-    private static final Logger LOGGER = Logger.getLogger(Main.class.getName());
-
-    public static void main(String[] args) {
+    public static void main(String[] args) throws SQLException {
         MemberDao memberDao = new MemberDao();
         BookingDao bookingDao = new BookingDao();
 
-        LOGGER.info("=== 1. MEMBER CRUD DEMO ===");
-        List<Member> existingMembers = memberDao.findAll();
-        LOGGER.info("Initial seeded member count: " + existingMembers.size());
+        System.out.println("=== 1. MEMBER: create, read, update, delete ===");
+        List<Member> members = memberDao.findAll();
+        System.out.println("Members in the database: " + members.size());
 
-        // Create
-        Member createdMember = memberDao.create(
-                new Member("Kwabena Boateng", "kwabena.test@example.com", "0244009988")
-        );
-        LOGGER.info("Created: " + createdMember);
+        int newMemberId = memberDao.create("Kwabena Boateng", "kwabena.test@example.com", "0244009988");
+        System.out.println("Created:  " + memberDao.findById(newMemberId));
 
-        // Read
-        Member fetchedMember = memberDao.findById(createdMember.getMemberId()).orElseThrow();
-        LOGGER.info("Read by ID: " + fetchedMember);
+        memberDao.updatePhone(newMemberId, "0551112233");
+        System.out.println("Updated:  " + memberDao.findById(newMemberId));
 
-        // Update
-        boolean updated = memberDao.updatePhone(createdMember.getMemberId(), "0551112233");
-        LOGGER.info("Updated phone: " + updated + " -> " +
-                memberDao.findById(createdMember.getMemberId()).orElseThrow());
+        memberDao.delete(newMemberId);
+        System.out.println("Deleted:  member " + newMemberId + " -> " + memberDao.findById(newMemberId));
 
-        // Delete
-        boolean deletedMember = memberDao.deleteById(createdMember.getMemberId());
-        LOGGER.info("Deleted temporary member: " + deletedMember);
+        System.out.println();
+        System.out.println("=== 2. BOOKING: create, read, update, cancel (each one is audited) ===");
+        // Session 20 is Strength on 2025-02-27, capacity 8. Seats 1-5 are taken, so seat 6 is free.
+        // Member 1 is Ama Darko. Staff 1 is Esi at the front desk.
+        int bookingId = bookingDao.create(1, 20, 6, 1);
+        System.out.println("Created:   " + bookingDao.findById(bookingId));
+        System.out.println("Session 20 now has " + bookingDao.findBySession(20).size() + " bookings (cancelled ones included)");
 
-        LOGGER.info("=== 2. BOOKING CRUD & ATOMIC AUDIT LOG DEMO ===");
-        // Session 20 (2025-02-27 07:00 Strength, capacity 8) has 5 confirmed bookings (seats 1..5); seats 6..8 are free.
-        // Staff ID 1 is Esi (FRONT_DESK). Member ID 1 is Ama Darko.
-        Booking createdBooking = bookingDao.create(
-                new Booking(1, 20, 8, 6, "CONFIRMED"),
-                1
-        );
-        LOGGER.info("Created audited booking: " + createdBooking);
+        bookingDao.changeSeat(bookingId, 7, 1);
+        System.out.println("Updated:   " + bookingDao.findById(bookingId));
 
-        // Read bookings for Session 20
-        LOGGER.info("Session 20 bookings count: " + bookingDao.findBySessionId(20).size());
+        bookingDao.cancel(bookingId, 1);
+        System.out.println("Cancelled: " + bookingDao.findById(bookingId));
 
-        // Update seat from 6 to 7 with atomic AUDIT_LOG entry
-        boolean movedSeat = bookingDao.updateSeat(createdBooking.getBookingId(), 7, 1);
-        LOGGER.info("Updated seat to 7: " + movedSeat + " -> " +
-                bookingDao.findById(createdBooking.getBookingId()).orElseThrow());
-
-        // Cancel with atomic AUDIT_LOG entry (sets status='CANCELLED', seat_no=NULL)
-        boolean cancelled = bookingDao.cancel(createdBooking.getBookingId(), 1);
-        LOGGER.info("Cancelled audited booking: " + cancelled + " -> " +
-                bookingDao.findById(createdBooking.getBookingId()).orElseThrow());
-
-        LOGGER.info("=== 3. DATABASE CAPACITY ENFORCEMENT PROOF ===");
-        // Session 6 (2025-02-07 12:00 Strength) has capacity 8 and is already full (seats 1..8)
+        System.out.println();
+        System.out.println("=== 3. OVERBOOKING IS REFUSED BY THE DATABASE ===");
+        // Session 6 is Strength on 2025-02-07. All 8 seats are taken.
         try {
-            bookingDao.create(new Booking(4, 6, 8, 9, "CONFIRMED"), 1);
-            LOGGER.severe("ERROR: Expected PostgreSQL CHECK constraint to block seat 9!");
-        } catch (DataAccessException ex) {
-            Throwable cause = ex.getCause();
-            String dbReason = cause != null ? cause.getMessage() : "";
-            LOGGER.info("PostgreSQL blocked overbooking as expected -> " + ex.getMessage() + " | " + dbReason);
+            bookingDao.create(4, 6, 9, 1);
+            System.out.println("PROBLEM: the 9th booking was accepted!");
+        } catch (SQLException e) {
+            System.out.println("Refused, as expected: " + e.getMessage());
         }
     }
 }

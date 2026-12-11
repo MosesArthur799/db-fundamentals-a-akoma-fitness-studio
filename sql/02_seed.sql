@@ -213,18 +213,17 @@ INSERT INTO booking (booking_id, member_id, session_id, capacity, seat_no, statu
 
 -- 12. AUDIT_LOG (no rows: legacy CSVs record no audited change)
 
--- Sync every identity sequence after explicit ID inserts
-SELECT setval(pg_get_serial_sequence('staff',         'staff_id'),      COALESCE(MAX(staff_id), 1),      MAX(staff_id) IS NOT NULL)      FROM staff;
-SELECT setval(pg_get_serial_sequence('member',        'member_id'),     COALESCE(MAX(member_id), 1),     MAX(member_id) IS NOT NULL)     FROM member;
-SELECT setval(pg_get_serial_sequence('member_note',   'note_id'),       COALESCE(MAX(note_id), 1),       MAX(note_id) IS NOT NULL)       FROM member_note;
-SELECT setval(pg_get_serial_sequence('plan',          'plan_id'),       COALESCE(MAX(plan_id), 1),       MAX(plan_id) IS NOT NULL)       FROM plan;
-SELECT setval(pg_get_serial_sequence('plan_price',    'plan_price_id'), COALESCE(MAX(plan_price_id), 1), MAX(plan_price_id) IS NOT NULL) FROM plan_price;
-SELECT setval(pg_get_serial_sequence('membership',    'membership_id'), COALESCE(MAX(membership_id), 1), MAX(membership_id) IS NOT NULL) FROM membership;
-SELECT setval(pg_get_serial_sequence('trainer',       'trainer_id'),    COALESCE(MAX(trainer_id), 1),    MAX(trainer_id) IS NOT NULL)    FROM trainer;
-SELECT setval(pg_get_serial_sequence('class',         'class_id'),      COALESCE(MAX(class_id), 1),      MAX(class_id) IS NOT NULL)      FROM class;
-SELECT setval(pg_get_serial_sequence('room',          'room_id'),       COALESCE(MAX(room_id), 1),       MAX(room_id) IS NOT NULL)       FROM room;
-SELECT setval(pg_get_serial_sequence('class_session', 'session_id'),    COALESCE(MAX(session_id), 1),    MAX(session_id) IS NOT NULL)    FROM class_session;
-SELECT setval(pg_get_serial_sequence('booking',       'booking_id'),    COALESCE(MAX(booking_id), 1),    MAX(booking_id) IS NOT NULL)    FROM booking;
-SELECT setval(pg_get_serial_sequence('audit_log',     'audit_id'),      COALESCE(MAX(audit_id), 1),      MAX(audit_id) IS NOT NULL)      FROM audit_log;
+-- After inserting our own id numbers, move each id counter past them,
+-- so the next new row does not reuse an id that is already taken.
+SELECT setval('staff_staff_id_seq', 2);
+SELECT setval('member_member_id_seq', 11);
+SELECT setval('member_note_note_id_seq', 6);
+SELECT setval('plan_plan_id_seq', 3);
+SELECT setval('plan_price_plan_price_id_seq', 3);
+SELECT setval('membership_membership_id_seq', 14);
+SELECT setval('trainer_trainer_id_seq', 3);
+SELECT setval('class_class_id_seq', 5);
+SELECT setval('class_session_session_id_seq', 20);
+SELECT setval('booking_booking_id_seq', 93);
 
 COMMIT;

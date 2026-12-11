@@ -7,110 +7,94 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
+/**
+ * Create, read, update and delete for the member table.
+ * Every query uses ? placeholders, and every connection, statement and
+ * result set is closed automatically by try-with-resources.
+ */
 public class MemberDao {
 
-    public Member create(Member member) {
-        String sql = """
-                INSERT INTO member (full_name, email, phone)
-                VALUES (?, ?, ?)
-                RETURNING member_id, full_name, email, phone
-                """;
+    /** CREATE: inserts a new member and returns the new member_id. */
+    public int create(String fullName, String email, String phone) throws SQLException {
+        String sql = "INSERT INTO member (full_name, email, phone) VALUES (?, ?, ?)";
         try (Connection conn = DbConfig.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, member.getFullName());
-            ps.setString(2, member.getEmail());
-            ps.setString(3, member.getPhone());
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    return mapRow(rs);
-                }
-                throw new IllegalStateException("Insert into member returned no row");
+             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            ps.setString(1, fullName);
+            ps.setString(2, email);
+            ps.setString(3, phone);
+            ps.executeUpdate();
+
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                keys.next();
+                return keys.getInt(1);
             }
-        } catch (SQLException e) {
-            throw new DataAccessException(
-                    "Failed to create member (SQLState=" + e.getSQLState() + ")",
-                    e
-            );
         }
     }
 
-    public Optional<Member> findById(int memberId) {
+    /** READ one: returns the member, or null if there is no member with that id. */
+    public Member findById(int memberId) throws SQLException {
         String sql = "SELECT member_id, full_name, email, phone FROM member WHERE member_id = ?";
         try (Connection conn = DbConfig.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, memberId);
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapRow(rs)) : Optional.empty();
+                if (rs.next()) {
+                    return toMember(rs);
+                }
+                return null;
             }
-        } catch (SQLException e) {
-            throw new DataAccessException("Failed to find member by id: " + memberId, e);
         }
     }
 
-    public Optional<Member> findByEmail(String email) {
-        String sql = "SELECT member_id, full_name, email, phone FROM member WHERE email = LOWER(?)";
-        try (Connection conn = DbConfig.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, email);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapRow(rs)) : Optional.empty();
-            }
-        } catch (SQLException e) {
-            throw new DataAccessException(
-                    "Failed to find member by email (SQLState=" + e.getSQLState() + ")",
-                    e
-            );
-        }
-    }
-
-    public List<Member> findAll() {
+    /** READ all: returns every member. */
+    public List<Member> findAll() throws SQLException {
         String sql = "SELECT member_id, full_name, email, phone FROM member ORDER BY member_id";
         List<Member> members = new ArrayList<>();
         try (Connection conn = DbConfig.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
             while (rs.next()) {
-                members.add(mapRow(rs));
+                members.add(toMember(rs));
             }
-            return members;
-        } catch (SQLException e) {
-            throw new DataAccessException("Failed to list members", e);
         }
+        return members;
     }
 
-    public boolean updatePhone(int memberId, String newPhone) {
+    /** UPDATE: changes a member's phone number. Returns true if a row was changed. */
+    public boolean updatePhone(int memberId, String newPhone) throws SQLException {
         String sql = "UPDATE member SET phone = ? WHERE member_id = ?";
         try (Connection conn = DbConfig.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, newPhone);
             ps.setInt(2, memberId);
             return ps.executeUpdate() == 1;
-        } catch (SQLException e) {
-            throw new DataAccessException("Failed to update member id: " + memberId, e);
         }
     }
 
-    public boolean deleteById(int memberId) {
+    /**
+     * DELETE: removes a member. Returns true if a row was deleted.
+     * PostgreSQL refuses this (ON DELETE RESTRICT) if the member has bookings or plans,
+     * so a member's history can never be lost by accident.
+     */
+    public boolean delete(int memberId) throws SQLException {
         String sql = "DELETE FROM member WHERE member_id = ?";
         try (Connection conn = DbConfig.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, memberId);
             return ps.executeUpdate() == 1;
-        } catch (SQLException e) {
-            throw new DataAccessException("Failed to delete member id: " + memberId, e);
         }
     }
 
-    private Member mapRow(ResultSet rs) throws SQLException {
+    /** Turns the current row of a ResultSet into a Member object. */
+    private Member toMember(ResultSet rs) throws SQLException {
         return new Member(
-                rs.getObject("member_id", Integer.class),
+                rs.getInt("member_id"),
                 rs.getString("full_name"),
                 rs.getString("email"),
-                rs.getString("phone")
-        );
+                rs.getString("phone"));
     }
 }
