@@ -16,7 +16,6 @@ import java.util.Optional;
 public class BookingDao {
 
     public Booking create(Booking booking, Integer staffId) {
-        String selectCapacitySql = "SELECT capacity FROM class_session WHERE session_id = ?";
         String insertBookingSql = """
                 INSERT INTO booking (member_id, session_id, capacity, seat_no, status)
                 VALUES (?, ?, ?, ?, ?)
@@ -35,31 +34,20 @@ public class BookingDao {
                         'member_id', ?,
                         'session_id', ?,
                         'capacity', ?,
-                        'seat_no', ?,
-                        'status', ?
+                        'seat_no', CAST(? AS INT),
+                        'status', CAST(? AS TEXT)
                     )
                 )
                 """;
         try (Connection conn = DbConfig.getConnection()) {
             conn.setAutoCommit(false);
             try {
-                int sessionCapacity;
-                try (PreparedStatement psCap = conn.prepareStatement(selectCapacitySql)) {
-                    psCap.setInt(1, booking.getSessionId());
-                    try (ResultSet rsCap = psCap.executeQuery()) {
-                        if (!rsCap.next()) {
-                            throw new DataAccessException("Session not found: " + booking.getSessionId());
-                        }
-                        sessionCapacity = rsCap.getInt("capacity");
-                    }
-                }
-
                 String status = booking.getStatus() == null ? "CONFIRMED" : booking.getStatus();
                 Booking created;
                 try (PreparedStatement psBooking = conn.prepareStatement(insertBookingSql)) {
                     psBooking.setInt(1, booking.getMemberId());
                     psBooking.setInt(2, booking.getSessionId());
-                    psBooking.setInt(3, sessionCapacity);
+                    psBooking.setInt(3, booking.getCapacity());
                     psBooking.setObject(4, booking.getSeatNo(), Types.INTEGER);
                     psBooking.setString(5, status);
                     try (ResultSet rs = psBooking.executeQuery()) {
@@ -133,22 +121,36 @@ public class BookingDao {
     }
 
     public boolean updateSeat(int bookingId, int newSeatNo, Integer staffId) {
+        return updateBookingWithAudit(bookingId, newSeatNo, null, "UPDATE", staffId);
+    }
+
+    public boolean cancel(int bookingId, Integer staffId) {
+        return updateBookingWithAudit(bookingId, null, "CANCELLED", "CANCEL", staffId);
+    }
+
+    private boolean updateBookingWithAudit(
+            int bookingId,
+            Integer newSeatNo,
+            String newStatusOverride,
+            String auditAction,
+            Integer staffId
+    ) {
         String selectSql = """
                 SELECT booking_id, member_id, session_id, capacity, seat_no, status, booked_at
                 FROM booking
                 WHERE booking_id = ?
                 FOR UPDATE
                 """;
-        String updateSql = "UPDATE booking SET seat_no = ? WHERE booking_id = ?";
+        String updateSql = "UPDATE booking SET seat_no = ?, status = ? WHERE booking_id = ?";
         String auditSql = """
                 INSERT INTO audit_log (staff_id, table_name, record_id, action, old_data, new_data)
                 VALUES (
                     ?,
                     'booking',
                     ?,
-                    'UPDATE',
-                    jsonb_build_object('seat_no', ?, 'status', ?),
-                    jsonb_build_object('seat_no', ?, 'status', ?)
+                    ?,
+                    jsonb_build_object('seat_no', CAST(? AS INT), 'status', CAST(? AS TEXT)),
+                    jsonb_build_object('seat_no', CAST(? AS INT), 'status', CAST(? AS TEXT))
                 )
                 """;
         try (Connection conn = DbConfig.getConnection()) {
@@ -166,9 +168,11 @@ public class BookingDao {
                     }
                 }
 
+                String targetStatus = newStatusOverride != null ? newStatusOverride : existing.getStatus();
                 try (PreparedStatement psUpdate = conn.prepareStatement(updateSql)) {
-                    psUpdate.setInt(1, newSeatNo);
-                    psUpdate.setInt(2, bookingId);
+                    psUpdate.setObject(1, newSeatNo, Types.INTEGER);
+                    psUpdate.setString(2, targetStatus);
+                    psUpdate.setInt(3, bookingId);
                     if (psUpdate.executeUpdate() != 1) {
                         conn.rollback();
                         return false;
@@ -178,10 +182,11 @@ public class BookingDao {
                 try (PreparedStatement psAudit = conn.prepareStatement(auditSql)) {
                     psAudit.setObject(1, staffId, Types.INTEGER);
                     psAudit.setInt(2, bookingId);
-                    psAudit.setObject(3, existing.getSeatNo(), Types.INTEGER);
-                    psAudit.setString(4, existing.getStatus());
-                    psAudit.setInt(5, newSeatNo);
-                    psAudit.setString(6, existing.getStatus());
+                    psAudit.setString(3, auditAction);
+                    psAudit.setObject(4, existing.getSeatNo(), Types.INTEGER);
+                    psAudit.setString(5, existing.getStatus());
+                    psAudit.setObject(6, newSeatNo, Types.INTEGER);
+                    psAudit.setString(7, targetStatus);
                     psAudit.executeUpdate();
                 }
 
@@ -189,71 +194,13 @@ public class BookingDao {
                 return true;
             } catch (SQLException ex) {
                 conn.rollback();
-                throw new DataAccessException("Transaction rolled back while updating booking seat: " + ex.getMessage(), ex);
+                throw new DataAccessException(
+                        "Transaction rolled back during booking " + auditAction + ": " + ex.getMessage(),
+                        ex
+                );
             }
         } catch (SQLException e) {
-            throw new DataAccessException("Database connection error during updateSeat", e);
-        }
-    }
-
-    public boolean cancel(int bookingId, Integer staffId) {
-        String selectSql = """
-                SELECT booking_id, member_id, session_id, capacity, seat_no, status, booked_at
-                FROM booking
-                WHERE booking_id = ?
-                FOR UPDATE
-                """;
-        String cancelSql = "UPDATE booking SET status = 'CANCELLED', seat_no = NULL WHERE booking_id = ?";
-        String auditSql = """
-                INSERT INTO audit_log (staff_id, table_name, record_id, action, old_data, new_data)
-                VALUES (
-                    ?,
-                    'booking',
-                    ?,
-                    'CANCEL',
-                    jsonb_build_object('seat_no', ?, 'status', ?),
-                    jsonb_build_object('seat_no', NULL::int, 'status', 'CANCELLED')
-                )
-                """;
-        try (Connection conn = DbConfig.getConnection()) {
-            conn.setAutoCommit(false);
-            try {
-                Booking existing;
-                try (PreparedStatement psSelect = conn.prepareStatement(selectSql)) {
-                    psSelect.setInt(1, bookingId);
-                    try (ResultSet rs = psSelect.executeQuery()) {
-                        if (!rs.next()) {
-                            conn.rollback();
-                            return false;
-                        }
-                        existing = mapRow(rs);
-                    }
-                }
-
-                try (PreparedStatement psCancel = conn.prepareStatement(cancelSql)) {
-                    psCancel.setInt(1, bookingId);
-                    if (psCancel.executeUpdate() != 1) {
-                        conn.rollback();
-                        return false;
-                    }
-                }
-
-                try (PreparedStatement psAudit = conn.prepareStatement(auditSql)) {
-                    psAudit.setObject(1, staffId, Types.INTEGER);
-                    psAudit.setInt(2, bookingId);
-                    psAudit.setObject(3, existing.getSeatNo(), Types.INTEGER);
-                    psAudit.setString(4, existing.getStatus());
-                    psAudit.executeUpdate();
-                }
-
-                conn.commit();
-                return true;
-            } catch (SQLException ex) {
-                conn.rollback();
-                throw new DataAccessException("Transaction rolled back while cancelling booking: " + ex.getMessage(), ex);
-            }
-        } catch (SQLException e) {
-            throw new DataAccessException("Database connection error during cancel", e);
+            throw new DataAccessException("Database connection error during booking " + auditAction, e);
         }
     }
 

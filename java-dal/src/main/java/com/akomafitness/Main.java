@@ -40,7 +40,7 @@ public class Main {
         // Session 20 (2025-02-27 07:00 Strength, capacity 8) has 5 confirmed bookings (seats 1..5); seats 6..8 are free.
         // Staff ID 1 is Esi (FRONT_DESK). Member ID 1 is Ama Darko.
         Booking createdBooking = bookingDao.create(
-                new Booking(1, 20, 6, "CONFIRMED"),
+                new Booking(1, 20, 8, 6, "CONFIRMED"),
                 1
         );
         System.out.println("Created audited booking: " + createdBooking);
@@ -61,7 +61,7 @@ public class Main {
         System.out.println("\n=== 3. DATABASE CAPACITY ENFORCEMENT PROOF ===");
         // Session 6 (2025-02-07 12:00 Strength) has capacity 8 and is already full (seats 1..8)
         try {
-            bookingDao.create(new Booking(4, 6, 9, "CONFIRMED"), 1);
+            bookingDao.create(new Booking(4, 6, 8, 9, "CONFIRMED"), 1);
             System.err.println("ERROR: Expected PostgreSQL CHECK constraint to block seat 9!");
         } catch (DataAccessException ex) {
             System.out.println("PostgreSQL blocked overbooking as expected -> " + ex.getMessage());

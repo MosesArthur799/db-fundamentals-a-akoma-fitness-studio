@@ -25,11 +25,10 @@ public class Booking {
     }
 
     /**
-     * Creates an unsaved booking request; {@code capacity} defaults to {@code 0} and {@code bookedAt}
-     * defaults to {@code null} until {@code BookingDao.create} resolves them from the database.
+     * Creates an unsaved booking; {@code bookingId} and {@code bookedAt} are assigned by PostgreSQL on insert.
      */
-    public Booking(int memberId, int sessionId, Integer seatNo, String status) {
-        this(null, memberId, sessionId, 0, seatNo, status, null);
+    public Booking(int memberId, int sessionId, int capacity, Integer seatNo, String status) {
+        this(null, memberId, sessionId, capacity, seatNo, status, null);
     }
 
     public Integer getBookingId() {
