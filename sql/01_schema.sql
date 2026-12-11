@@ -1,5 +1,5 @@
-﻿-- =============================================================================
--- Akoma Fitness Studio — PostgreSQL 18 Schema (01_schema.sql)
+-- =============================================================================
+-- Akoma Fitness Studio â€” PostgreSQL 18 Schema (01_schema.sql)
 -- Strict 3NF | Temporal Pricing & Memberships | Exclusive Arc Audit Log
 -- =============================================================================
 
