@@ -153,9 +153,11 @@ CREATE TABLE booking (
         REFERENCES class_session (session_id, capacity)
         ON UPDATE CASCADE
         ON DELETE RESTRICT,
-    -- a confirmed booking has a seat from 1 to capacity; a cancelled one has no seat
+    -- a confirmed booking MUST have a seat from 1 to capacity; a cancelled one has no seat.
+    -- "seat_no IS NOT NULL" is needed: without it, a confirmed booking with an empty seat
+    -- would slip through, because a CHECK lets NULL (unknown) results pass.
     CONSTRAINT chk_booking_seat_status CHECK (
-        (status = 'CONFIRMED' AND seat_no BETWEEN 1 AND capacity)
+        (status = 'CONFIRMED' AND seat_no IS NOT NULL AND seat_no BETWEEN 1 AND capacity)
         OR (status = 'CANCELLED' AND seat_no IS NULL)
     )
 );

@@ -22,7 +22,7 @@ before any SQL or Java code, and have not been changed since. This README explai
 | 3 | Data loaded from the CSV files | `sql/02_seed.sql` |
 | 4 | SQL answers to the 5 business questions, plus rule tests | `sql/03_queries.sql` |
 | 5 | Java data-access layer for `Member` and `Booking`, plus a demo | `java-dal/` |
-| 6 | Design rationale and one improvement | Sections 5, 6 and 9 below |
+| 6 | Design rationale and one improvement | Sections 5, 6, 6a and 9 below |
 
 ---
 
@@ -31,7 +31,9 @@ before any SQL or Java code, and have not been changed since. This README explai
 **No overbooking (no triggers needed).** Every confirmed booking takes a seat number from 1 to the class
 capacity, and each seat in a session can be taken only once. When every seat is taken, there is no seat
 number left, so PostgreSQL refuses the next booking. Three rules work together:
-1. `CHECK (seat_no BETWEEN 1 AND capacity)` for confirmed bookings,
+1. `CHECK (seat_no IS NOT NULL AND seat_no BETWEEN 1 AND capacity)` for confirmed bookings
+   (the `IS NOT NULL` matters: a CHECK lets an unknown/NULL result through, so without it a confirmed
+   booking with an empty seat could be added on top of a full class),
 2. a unique index on `(session_id, seat_no)` for confirmed bookings,
 3. a foreign key `(session_id, capacity)` so a booking cannot pretend its class is bigger than it is.
 
@@ -140,9 +142,32 @@ added to `member_note` without a rebuild.
 
 ---
 
+## 6a. How the tables were normalized (3NF)
+
+The bookings export repeated the member's name, phone, plan and notes, and the class and trainer, on every
+row. Each of those facts now lives in exactly one table, and every other table points to it by its key:
+
+- **member, trainer, class, room, staff, plan**: one row per real thing, stored once.
+- **booking** is the bridge between member and class_session (a member books many sessions; a session has
+  many members). It only holds what belongs to *this* booking: which seat, its status, when it was made.
+- **membership** and **plan_price** exist because a member's plan and a plan's price **change over time**.
+  Putting the plan on `member` or the price on `plan` would mean overwriting it, which loses history.
+  Each change adds a new row with its dates instead.
+- **member_note** holds the free-form notes, so they are not repeated on every booking.
+- **The one deliberate copy:** `capacity` is stored on `class`, and copied to `class_session` and `booking`.
+  A CHECK can only see its own row, so the booking needs the capacity to test `seat_no <= capacity`.
+  The copies are held equal to `class.capacity` by foreign keys with `ON UPDATE CASCADE`, so they can never
+  disagree. That makes it a controlled copy, not the kind of redundancy 3NF is meant to remove.
+
+**Foreign-key actions are business rules:** `ON DELETE RESTRICT` everywhere, because deleting a member,
+session or plan that has bookings or history would lose that history. The one exception is
+`member_note` (`ON DELETE CASCADE`): a note means nothing without its member.
+
+---
+
 ## 7. Rule tests
 
-`sql/03_queries.sql` tries six things that break the rules. Each one must end with an ERROR:
+`sql/03_queries.sql` tries eight things that break the rules. Each one must end with an ERROR:
 
 | Test | Rule that stops it |
 | :--- | :--- |
@@ -152,9 +177,16 @@ added to `member_note` without a rebuild.
 | (d) Kwame booking the same Pilates class again (CSV row 95) | `uq_booking_confirmed_member_session` |
 | (e) an email in capital letters | `CHECK (email = lower(email))` |
 | (f) shrinking Strength to 5 seats while 8 are taken | `ON UPDATE CASCADE` + `chk_booking_seat_status` |
+| (g) a confirmed booking with no seat number | `chk_booking_seat_status` (`seat_no IS NOT NULL`) |
+| (h) a trainer teaching two sessions at the same time | `uq_session_trainer_time` |
 
-After the six tests, a `SELECT` shows that nothing was saved (expected: `8 | f | 1 | 0 | 8`).
-Then one test that must work: cancelling a booking frees its seat for someone else (undone with `ROLLBACK`).
+After these, a `SELECT` shows that nothing was saved (expected: `8 | f | 1 | 0 | 8 | 20`).
+Then three things that must work, each undone with `ROLLBACK` so the data stays the same:
+- cancelling a booking frees its seat for someone else;
+- changing a price keeps the old price and records who changed it and when (`plan_price.staff_id`,
+  `audit_log.changed_at`);
+- Q1 shows a session nobody booked (0 booked, 0.0%) and Q3 shows a member who never booked.
+  The seed data has no such cases, so the test adds one of each first.
 
 `java-dal/src/test/java/com/akomafitness/AkomaTest.java` has 5 JUnit tests that run against the real
 database: a 9th booking is refused, a taken seat is refused, a capital-letter email is refused,

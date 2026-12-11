@@ -120,15 +120,22 @@ INSERT INTO member (full_name, email, phone) VALUES ('Test Upper', 'UPPER.TEST@e
 \echo '=== (f) MUST FAIL: shrinking Strength to 5 seats while 8 seats are taken ==='
 UPDATE class SET capacity = 5 WHERE name = 'Strength';
 
+\echo '=== (g) MUST FAIL: a confirmed booking with no seat number in the full Strength class ==='
+INSERT INTO booking (member_id, session_id, capacity, seat_no) VALUES (4, 6, 8, NULL);
+
+\echo '=== (h) MUST FAIL: a trainer teaching two sessions at the same time ==='
+INSERT INTO class_session (class_id, capacity, trainer_id, starts_at) VALUES (1, 10, 1, '2025-02-03 07:00');
+
 \set ON_ERROR_STOP on
 
-\echo '=== CHECK: nothing above was saved. Expected: 8 | f | 1 | 0 | 8 ==='
+\echo '=== CHECK: nothing above was saved. Expected: 8 | f | 1 | 0 | 8 | 20 ==='
 SELECT
     (SELECT COUNT(*) FROM booking WHERE session_id = 6 AND status = 'CONFIRMED') AS strength_bookings,
     EXISTS (SELECT 1 FROM booking WHERE session_id = 6 AND seat_no = 9)          AS seat_9_exists,
     (SELECT COUNT(*) FROM booking WHERE member_id = 2 AND session_id = 3)        AS kwame_pilates_bookings,
     (SELECT COUNT(*) FROM member WHERE email <> lower(email))                    AS uppercase_emails,
-    (SELECT capacity FROM class WHERE name = 'Strength')                         AS strength_capacity;
+    (SELECT capacity FROM class WHERE name = 'Strength')                         AS strength_capacity,
+    (SELECT COUNT(*) FROM class_session)                                         AS sessions;
 
 \echo '=== MUST WORK: cancelling a booking frees its seat for someone else (undone with ROLLBACK) ==='
 BEGIN;
@@ -137,4 +144,50 @@ INSERT INTO booking (member_id, session_id, capacity, seat_no) VALUES (4, 6, 8, 
 SELECT booking_id, member_id, seat_no, status
 FROM booking
 WHERE session_id = 6 AND (booking_id = 88 OR seat_no = 3);
+ROLLBACK;
+
+\echo '=== MUST WORK: changing a price keeps the old price and records who changed it and when (undone with ROLLBACK) ==='
+-- The Owner (staff 2) raises MONTHLY from 200 to 220 on 2025-03-01.
+BEGIN;
+UPDATE plan_price SET valid_to = '2025-03-01'
+WHERE plan_id = 1 AND valid_to IS NULL;                 -- 1. close the old price (it is kept)
+INSERT INTO plan_price (plan_id, price_ghs, valid_from, staff_id)
+VALUES (1, 220.00, '2025-03-01', 2);                    -- 2. add the new price, with who set it
+INSERT INTO audit_log (staff_id, table_name, record_id, action, new_data)
+SELECT 2, 'plan_price', plan_price_id, 'PRICE_CHANGE', to_jsonb(plan_price)
+FROM plan_price WHERE plan_id = 1 AND valid_to IS NULL; -- 3. audit row: who, what, when (changed_at)
+SELECT price_ghs, valid_from, valid_to, staff_id FROM plan_price WHERE plan_id = 1 ORDER BY valid_from;
+SELECT s.full_name AS changed_by, a.action, a.changed_at
+FROM audit_log a JOIN staff s ON s.staff_id = a.staff_id
+WHERE a.table_name = 'plan_price';
+ROLLBACK;
+
+\echo '=== MUST WORK: Q1 and Q3 include things with NO activity (undone with ROLLBACK) ==='
+-- The seed data has no empty February session and no member who never booked,
+-- so add one of each, then run the same logic as Q1 and Q3.
+BEGIN;
+INSERT INTO class_session (class_id, capacity, trainer_id, starts_at)
+VALUES (4, 10, 3, '2025-02-28 18:00');                  -- a Spin session nobody booked
+INSERT INTO member (full_name, email, phone)
+VALUES ('New Member', 'new.member@example.com', '0240000001');  -- a member who never booked
+
+-- Q1 logic: the empty session appears with 0 booked and 0.0%
+SELECT c.name, cs.starts_at, COUNT(b.booking_id) AS booked,
+       ROUND(COUNT(b.booking_id) * 100.0 / cs.capacity, 1) AS fill_pct
+FROM class_session cs
+JOIN class c ON c.class_id = cs.class_id
+LEFT JOIN booking b ON b.session_id = cs.session_id AND b.status = 'CONFIRMED'
+WHERE cs.starts_at >= '2025-02-01' AND cs.starts_at < '2025-03-01'
+GROUP BY cs.session_id, c.name, cs.starts_at, cs.capacity
+HAVING COUNT(b.booking_id) = 0;
+
+-- Q3 logic: the member who never booked appears next to Abena and Kojo
+SELECT m.full_name
+FROM member m
+WHERE NOT EXISTS (
+    SELECT 1 FROM booking b JOIN class_session cs ON cs.session_id = b.session_id
+    WHERE b.member_id = m.member_id AND b.status = 'CONFIRMED'
+      AND cs.starts_at >= '2025-01-29' AND cs.starts_at < '2025-03-01'
+)
+ORDER BY m.full_name;
 ROLLBACK;
