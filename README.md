@@ -156,7 +156,17 @@ In `sql/01_schema.sql`, `booking.session_id` is a foreign key, and PostgreSQL do
 EXPLAIN (ANALYZE, BUFFERS) SELECT booking_id, member_id, seat_no, status FROM booking WHERE session_id = 6;
 ```
 ```text
-<paste output here>
+                                             QUERY PLAN
+-----------------------------------------------------------------------------------------------------
+ Seq Scan on booking  (cost=0.00..2.17 rows=8 width=22) (actual time=0.033..0.035 rows=8.00 loops=1)
+   Filter: (session_id = 6)
+   Rows Removed by Filter: 87
+   Buffers: shared hit=1
+ Planning:
+   Buffers: shared hit=150
+ Planning Time: 6.562 ms
+ Execution Time: 0.056 ms
+(8 rows)
 ```
 
 At 93 rows PostgreSQL may still choose a sequential scan because the table fits in one page, and the timing difference is not meaningful. The index matters as bookings grow into thousands and for the cascade when a class capacity changes.
