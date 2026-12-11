@@ -12,7 +12,7 @@ SELECT
     cs.starts_at,
     COUNT(b.booking_id) AS booked_count,
     cs.capacity,
-    ROUND((COUNT(b.booking_id)::NUMERIC / cs.capacity) * 100, 1) AS fill_pct
+    ROUND((COUNT(b.booking_id)::NUMERIC / NULLIF(cs.capacity, 0)) * 100, 1) AS fill_pct
 FROM class_session cs
 JOIN class c   ON c.class_id = cs.class_id
 JOIN trainer t ON t.trainer_id = cs.trainer_id
@@ -67,7 +67,8 @@ WHERE NOT EXISTS (
 )
 ORDER BY last_class_at NULLS FIRST, m.full_name;
 
--- Q4: Kwame Owusu's booking history with the plan and price active on each booking date.
+-- Q4: Booking history with active plan and price for :q4_member_email (defaults to Kwame Owusu).
+\set q4_member_email 'kwame.o@example.com'
 SELECT
     b.booking_id,
     m.full_name AS member_name,
@@ -93,15 +94,17 @@ LEFT JOIN plan_price pp
        ON pp.plan_id = p.plan_id
       AND pp.valid_from <= COALESCE(b.booked_at::date, cs.starts_at::date)
       AND (pp.valid_to IS NULL OR COALESCE(b.booked_at::date, cs.starts_at::date) < pp.valid_to)
-WHERE m.email = 'kwame.o@example.com'
+WHERE m.email = LOWER(:'q4_member_email')
 ORDER BY cs.starts_at;
 
--- Q5: Yaa Boateng's active plan and price on 2025-02-01 using half-open membership and price ranges.
+-- Q5: Active plan and price for :q5_member_email on :q5_date (defaults to Yaa Boateng on 2025-02-01).
+\set q5_member_email 'yaa.b@example.com'
+\set q5_date '2025-02-01'
 SELECT
     m.member_id,
     m.full_name,
     m.email,
-    DATE '2025-02-01' AS queried_date,
+    DATE :'q5_date' AS queried_date,
     p.code AS active_plan_on_date,
     pp.price_ghs AS plan_price_ghs,
     ms.start_date AS plan_start_date,
@@ -109,14 +112,14 @@ SELECT
 FROM member m
 JOIN membership ms
   ON ms.member_id = m.member_id
- AND ms.start_date <= DATE '2025-02-01'
- AND (ms.end_date IS NULL OR DATE '2025-02-01' < ms.end_date)
+ AND ms.start_date <= DATE :'q5_date'
+ AND (ms.end_date IS NULL OR DATE :'q5_date' < ms.end_date)
 JOIN plan p ON p.plan_id = ms.plan_id
 LEFT JOIN plan_price pp
   ON pp.plan_id = p.plan_id
- AND pp.valid_from <= DATE '2025-02-01'
- AND (pp.valid_to IS NULL OR DATE '2025-02-01' < pp.valid_to)
-WHERE m.email = 'yaa.b@example.com';
+ AND pp.valid_from <= DATE :'q5_date'
+ AND (pp.valid_to IS NULL OR DATE :'q5_date' < pp.valid_to)
+WHERE m.email = LOWER(:'q5_member_email');
 
 -- =============================================================================
 -- CONSTRAINT TESTS (must-fail statements run with ON_ERROR_STOP off)
@@ -147,6 +150,26 @@ VALUES ('Test Uppercase', 'UPPER.TEST@example.com', '0240000000');
 UPDATE class SET capacity = 5 WHERE name = 'Strength';
 
 \set ON_ERROR_STOP on
+
+\echo '=== ASSERTION: Verify none of the 6 invalid mutations (a)-(f) succeeded ==='
+DO $$
+BEGIN
+    IF (SELECT COUNT(*) FROM booking WHERE session_id = 6 AND status = 'CONFIRMED') <> 8 THEN
+        RAISE EXCEPTION 'Assertion failed: expected 8 confirmed bookings in session 6';
+    END IF;
+    IF EXISTS (SELECT 1 FROM booking WHERE session_id = 6 AND seat_no = 9) THEN
+        RAISE EXCEPTION 'Assertion failed: seat 9 should not exist in session 6';
+    END IF;
+    IF (SELECT COUNT(*) FROM booking WHERE member_id = 2 AND session_id = 3 AND status = 'CONFIRMED') <> 1 THEN
+        RAISE EXCEPTION 'Assertion failed: Kwame should have exactly 1 confirmed booking in session 3';
+    END IF;
+    IF EXISTS (SELECT 1 FROM member WHERE email <> lower(email)) THEN
+        RAISE EXCEPTION 'Assertion failed: uppercase email member should not exist';
+    END IF;
+    IF (SELECT capacity FROM class WHERE name = 'Strength') <> 8 THEN
+        RAISE EXCEPTION 'Assertion failed: Strength capacity should still be 8';
+    END IF;
+END $$;
 
 \echo '=== MUST SUCCEED: Cancelling a booking frees the seat for another member (rolled back) ==='
 BEGIN;
