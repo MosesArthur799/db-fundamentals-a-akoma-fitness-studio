@@ -109,6 +109,7 @@ db-fundamentals-a-akoma-fitness-studio/
   1. `class_session` includes `delivery_mode` (`'IN_PERSON'` or `'VIRTUAL'`, defaulting to `'IN_PERSON'`) and optional `meeting_url`, with `CHECK (delivery_mode = 'IN_PERSON' OR room_id IS NULL)`.
   2. Insert a new `class_session` row with `delivery_mode = 'VIRTUAL'`, `room_id = NULL`, and `meeting_url` populated; capacity, trainer clash, and booking rules apply automatically.
 - **Recording member notes (injuries, preferences):**
+  Free-form notes stay in this PostgreSQL database, in `member_note` (`MODEL.md` A13): they are short, always read together with the member, and a separate document store would add a second system to secure and back up. If notes later need varied structured fields, a `jsonb` column can be added to `member_note` without a rebuild.
   1. Insert rows into `member_note` linked to `member_id` (`ON DELETE CASCADE`).
   2. Structured attributes can be added later without modifying `member` or `booking`.
 
@@ -165,7 +166,7 @@ At 93 rows PostgreSQL may still choose a sequential scan because the table fits 
 ## 10. Requirements, Setup, and Commands
 
 - **Database:** PostgreSQL 18 (15+ compatible)
-- **Java:** Java 21+ (compiled and verified on Microsoft OpenJDK 25)
+- **Java:** Java 21 (compile with `javac --release 21`)
 - **JDBC Driver:** `org.postgresql:postgresql:42.7.5` (included at `java-dal/lib/postgresql-42.7.5.jar`)
 
 ### Step 1: Build, Seed, and Query the Database
@@ -184,7 +185,7 @@ Copy-Item .env.example .env
 # Edit .env locally with your PostgreSQL password
 
 New-Item -ItemType Directory -Force -Path "java-dal\out" | Out-Null
-javac -cp "java-dal\lib\postgresql-42.7.5.jar" -d "java-dal\out" (Get-ChildItem -Path "java-dal\src\main\java" -Recurse -Filter "*.java").FullName
+javac --release 21 -cp "java-dal\lib\postgresql-42.7.5.jar" -d "java-dal\out" (Get-ChildItem -Path "java-dal\src\main\java" -Recurse -Filter "*.java").FullName
 java -cp "java-dal\lib\postgresql-42.7.5.jar;java-dal\out" com.akomafitness.Main
 ```
 
