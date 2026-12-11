@@ -6,6 +6,7 @@
 .vscode/
 .DS_Store
 
-# Java build output
+# Java build output & local dependency jars
 java-dal/out/
 java-dal/target/
+java-dal/lib/
