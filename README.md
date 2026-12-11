@@ -54,8 +54,6 @@ db-fundamentals-a-akoma-fitness-studio/
 │   ├── 02_seed.sql
 │   └── 03_queries.sql
 ├── java-dal/
-│   ├── lib/
-│   │   └── postgresql-42.7.5.jar
 │   ├── src/main/java/com/akomafitness/
 │   │   ├── config/
 │   │   │   └── DbConfig.java
@@ -72,6 +70,7 @@ db-fundamentals-a-akoma-fitness-studio/
 │   │   └── MemberDaoTest.java
 │   ├── pom.xml
 │   └── README.md
+├── .env.example
 ├── BUSINESS_QUESTIONS.md
 ├── MODEL.md
 ├── README.md
@@ -178,29 +177,42 @@ At 93 rows PostgreSQL may still choose a sequential scan because the table fits 
 
 ## 10. Requirements, Setup, and Commands
 
-- **Database:** PostgreSQL 18 (15+ compatible)
-- **Java:** Java 21 (compile with `javac --release 21`)
-- **JDBC Driver:** PostgreSQL JDBC driver (single source of truth in `java-dal/pom.xml`, bundled under `java-dal/lib/` for direct `javac`/`java` runs)
+- **Database:** PostgreSQL 15+
+- **Java:** Java 21 (compile with `javac --release 21` or Maven)
+- **Build & Dependencies:** Maven 3.8+ (single source of truth in `java-dal/pom.xml` for the PostgreSQL JDBC driver and JUnit 5)
 
 ### Step 1: Build, Seed, and Query the Database
-```powershell
+```bash
 psql -U postgres -c "DROP DATABASE IF EXISTS akoma_fitness" -c "CREATE DATABASE akoma_fitness"
 psql -U postgres -d akoma_fitness -v ON_ERROR_STOP=1 -f sql/01_schema.sql
 psql -U postgres -d akoma_fitness -v ON_ERROR_STOP=1 -f sql/02_seed.sql
 psql -U postgres -d akoma_fitness -f sql/03_queries.sql
 ```
 
-### Step 2: Compile and Run the Java DAL Demo
-Copy `.env.example` to `.env` (gitignored, never committed) and set `AKOMA_DB_PASSWORD` there, or set the environment variables in your shell, then compile and run `com.akomafitness.Main`:
+### Step 2: Build, Test, and Run the Java DAL
+Copy `.env.example` to `.env` (gitignored, never committed) and set `AKOMA_DB_PASSWORD` there, or export the environment variables in your shell, then run with Maven (cross-platform):
 
+**PowerShell (Windows):**
 ```powershell
 Copy-Item .env.example .env
 # Edit .env locally with your PostgreSQL password
 
-New-Item -ItemType Directory -Force -Path "java-dal\out" | Out-Null
-javac --release 21 -cp "java-dal\lib\*" -d "java-dal\out" (Get-ChildItem -Path "java-dal\src\main\java" -Recurse -Filter "*.java").FullName
-java -cp "java-dal\lib\*;java-dal\out" com.akomafitness.Main
+mvn -f java-dal/pom.xml test
+mvn -f java-dal/pom.xml compile exec:java
 ```
+
+**POSIX (`bash`/`zsh` on macOS/Linux):**
+```bash
+cp .env.example .env
+# Edit .env locally with your PostgreSQL password
+
+mvn -f java-dal/pom.xml test
+mvn -f java-dal/pom.xml compile exec:java
+```
+
+If compiling directly with `javac` (against a locally downloaded PostgreSQL JDBC JAR in `java-dal/lib/`):
+- **PowerShell:** `javac --release 21 -cp "java-dal\lib\*" -d "java-dal\out" (Get-ChildItem -Path "java-dal\src\main\java" -Recurse -Filter "*.java").FullName`
+- **POSIX:** `javac --release 21 -cp "java-dal/lib/*" -d java-dal/out $(find java-dal/src/main/java -name "*.java")`
 
 ---
 
