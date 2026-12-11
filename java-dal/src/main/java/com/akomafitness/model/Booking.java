@@ -6,53 +6,88 @@ public class Booking {
     private Integer bookingId;
     private int memberId;
     private int sessionId;
-    private int seatNo;
+    private int capacity;
+    private Integer seatNo;
     private String status;
-    private int bookedBy;
     private OffsetDateTime bookedAt;
 
     public Booking() {
     }
 
-    public Booking(Integer bookingId, int memberId, int sessionId, int seatNo, String status, int bookedBy, OffsetDateTime bookedAt) {
+    public Booking(Integer bookingId, int memberId, int sessionId, int capacity, Integer seatNo, String status, OffsetDateTime bookedAt) {
         this.bookingId = bookingId;
         this.memberId = memberId;
         this.sessionId = sessionId;
+        this.capacity = capacity;
         this.seatNo = seatNo;
         this.status = status;
-        this.bookedBy = bookedBy;
         this.bookedAt = bookedAt;
     }
 
-    public Booking(int memberId, int sessionId, int seatNo, String status, int bookedBy) {
-        this(null, memberId, sessionId, seatNo, status, bookedBy, null);
+    public Booking(int memberId, int sessionId, Integer seatNo, String status) {
+        this(null, memberId, sessionId, 0, seatNo, status, null);
     }
 
-    public Integer getBookingId() { return bookingId; }
-    public void setBookingId(Integer bookingId) { this.bookingId = bookingId; }
+    public Integer getBookingId() {
+        return bookingId;
+    }
 
-    public int getMemberId() { return memberId; }
-    public void setMemberId(int memberId) { this.memberId = memberId; }
+    public void setBookingId(Integer bookingId) {
+        this.bookingId = bookingId;
+    }
 
-    public int getSessionId() { return sessionId; }
-    public void setSessionId(int sessionId) { this.sessionId = sessionId; }
+    public int getMemberId() {
+        return memberId;
+    }
 
-    public int getSeatNo() { return seatNo; }
-    public void setSeatNo(int seatNo) { this.seatNo = seatNo; }
+    public void setMemberId(int memberId) {
+        this.memberId = memberId;
+    }
 
-    public String getStatus() { return status; }
-    public void setStatus(String status) { this.status = status; }
+    public int getSessionId() {
+        return sessionId;
+    }
 
-    public int getBookedBy() { return bookedBy; }
-    public void setBookedBy(int bookedBy) { this.bookedBy = bookedBy; }
+    public void setSessionId(int sessionId) {
+        this.sessionId = sessionId;
+    }
 
-    public OffsetDateTime getBookedAt() { return bookedAt; }
-    public void setBookedAt(OffsetDateTime bookedAt) { this.bookedAt = bookedAt; }
+    public int getCapacity() {
+        return capacity;
+    }
+
+    public void setCapacity(int capacity) {
+        this.capacity = capacity;
+    }
+
+    public Integer getSeatNo() {
+        return seatNo;
+    }
+
+    public void setSeatNo(Integer seatNo) {
+        this.seatNo = seatNo;
+    }
+
+    public String getStatus() {
+        return status;
+    }
+
+    public void setStatus(String status) {
+        this.status = status;
+    }
+
+    public OffsetDateTime getBookedAt() {
+        return bookedAt;
+    }
+
+    public void setBookedAt(OffsetDateTime bookedAt) {
+        this.bookedAt = bookedAt;
+    }
 
     @Override
     public String toString() {
         return "Booking{id=" + bookingId + ", memberId=" + memberId + ", sessionId=" + sessionId +
-               ", seatNo=" + seatNo + ", status='" + status + "', bookedBy=" + bookedBy +
-               ", bookedAt=" + bookedAt + "}";
+                ", capacity=" + capacity + ", seatNo=" + seatNo + ", status='" + status +
+                "', bookedAt=" + bookedAt + "}";
     }
 }

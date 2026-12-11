@@ -7,7 +7,6 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -16,16 +15,15 @@ public class MemberDao {
 
     public Member create(Member member) {
         String sql = """
-                INSERT INTO member (full_name, email, phone, status)
-                VALUES (?, LOWER(?), ?, ?)
-                RETURNING member_id, full_name, email, phone, status, joined_at
+                INSERT INTO member (full_name, email, phone)
+                VALUES (?, ?, ?)
+                RETURNING member_id, full_name, email, phone
                 """;
         try (Connection conn = DbConfig.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, member.getFullName());
             ps.setString(2, member.getEmail());
             ps.setString(3, member.getPhone());
-            ps.setString(4, member.getStatus());
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     return mapRow(rs);
@@ -38,7 +36,7 @@ public class MemberDao {
     }
 
     public Optional<Member> findById(int memberId) {
-        String sql = "SELECT member_id, full_name, email, phone, status, joined_at FROM member WHERE member_id = ?";
+        String sql = "SELECT member_id, full_name, email, phone FROM member WHERE member_id = ?";
         try (Connection conn = DbConfig.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, memberId);
@@ -51,7 +49,7 @@ public class MemberDao {
     }
 
     public Optional<Member> findByEmail(String email) {
-        String sql = "SELECT member_id, full_name, email, phone, status, joined_at FROM member WHERE email = LOWER(?)";
+        String sql = "SELECT member_id, full_name, email, phone FROM member WHERE email = LOWER(?)";
         try (Connection conn = DbConfig.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, email);
@@ -64,7 +62,7 @@ public class MemberDao {
     }
 
     public List<Member> findAll() {
-        String sql = "SELECT member_id, full_name, email, phone, status, joined_at FROM member ORDER BY member_id";
+        String sql = "SELECT member_id, full_name, email, phone FROM member ORDER BY member_id";
         List<Member> members = new ArrayList<>();
         try (Connection conn = DbConfig.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql);
@@ -78,13 +76,12 @@ public class MemberDao {
         }
     }
 
-    public boolean updatePhoneAndStatus(int memberId, String newPhone, String newStatus) {
-        String sql = "UPDATE member SET phone = ?, status = ? WHERE member_id = ?";
+    public boolean updatePhone(int memberId, String newPhone) {
+        String sql = "UPDATE member SET phone = ? WHERE member_id = ?";
         try (Connection conn = DbConfig.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, newPhone);
-            ps.setString(2, newStatus);
-            ps.setInt(3, memberId);
+            ps.setInt(2, memberId);
             return ps.executeUpdate() == 1;
         } catch (SQLException e) {
             throw new DataAccessException("Failed to update member id: " + memberId, e);
@@ -107,9 +104,7 @@ public class MemberDao {
                 rs.getInt("member_id"),
                 rs.getString("full_name"),
                 rs.getString("email"),
-                rs.getString("phone"),
-                rs.getString("status"),
-                rs.getObject("joined_at", OffsetDateTime.class)
+                rs.getString("phone")
         );
     }
 }

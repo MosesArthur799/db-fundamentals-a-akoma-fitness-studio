@@ -7,6 +7,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -14,50 +15,52 @@ import java.util.Optional;
 
 public class BookingDao {
 
-    public Booking create(Booking booking) {
-        String sql = """
-                INSERT INTO booking (member_id, session_id, seat_no, status, booked_by)
-                VALUES (?, ?, ?, ?, ?)
-                RETURNING booking_id, member_id, session_id, seat_no, status, booked_by, booked_at
-                """;
-        try (Connection conn = DbConfig.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, booking.getMemberId());
-            ps.setInt(2, booking.getSessionId());
-            ps.setInt(3, booking.getSeatNo());
-            ps.setString(4, booking.getStatus());
-            ps.setInt(5, booking.getBookedBy());
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    return mapRow(rs);
-                }
-                throw new IllegalStateException("Insert into booking returned no row");
-            }
-        } catch (SQLException e) {
-            throw new DataAccessException("Failed to create booking: " + e.getMessage(), e);
-        }
-    }
-
-    public Booking createWithAudit(Booking booking, int staffId, String auditDetails) {
+    public Booking create(Booking booking, Integer staffId) {
+        String selectCapacitySql = "SELECT capacity FROM class_session WHERE session_id = ?";
         String insertBookingSql = """
-                INSERT INTO booking (member_id, session_id, seat_no, status, booked_by)
+                INSERT INTO booking (member_id, session_id, capacity, seat_no, status)
                 VALUES (?, ?, ?, ?, ?)
-                RETURNING booking_id, member_id, session_id, seat_no, status, booked_by, booked_at
+                RETURNING booking_id, member_id, session_id, capacity, seat_no, status, booked_at
                 """;
         String insertAuditSql = """
-                INSERT INTO audit_log (booking_id, action, changed_by, details)
-                VALUES (?, 'INSERT', ?, ?)
+                INSERT INTO audit_log (booking_id, staff_id, action, old_data, new_data)
+                VALUES (
+                    ?,
+                    ?,
+                    'INSERT',
+                    NULL,
+                    jsonb_build_object(
+                        'booking_id', ?,
+                        'member_id', ?,
+                        'session_id', ?,
+                        'capacity', ?,
+                        'seat_no', ?,
+                        'status', ?
+                    )
+                )
                 """;
         try (Connection conn = DbConfig.getConnection()) {
             conn.setAutoCommit(false);
             try {
+                int sessionCapacity;
+                try (PreparedStatement psCap = conn.prepareStatement(selectCapacitySql)) {
+                    psCap.setInt(1, booking.getSessionId());
+                    try (ResultSet rsCap = psCap.executeQuery()) {
+                        if (!rsCap.next()) {
+                            throw new DataAccessException("Session not found: " + booking.getSessionId());
+                        }
+                        sessionCapacity = rsCap.getInt("capacity");
+                    }
+                }
+
+                String status = booking.getStatus() == null ? "CONFIRMED" : booking.getStatus();
                 Booking created;
                 try (PreparedStatement psBooking = conn.prepareStatement(insertBookingSql)) {
                     psBooking.setInt(1, booking.getMemberId());
                     psBooking.setInt(2, booking.getSessionId());
-                    psBooking.setInt(3, booking.getSeatNo());
-                    psBooking.setString(4, booking.getStatus());
-                    psBooking.setInt(5, booking.getBookedBy());
+                    psBooking.setInt(3, sessionCapacity);
+                    psBooking.setObject(4, booking.getSeatNo(), Types.INTEGER);
+                    psBooking.setString(5, status);
                     try (ResultSet rs = psBooking.executeQuery()) {
                         if (!rs.next()) {
                             throw new IllegalStateException("Insert into booking returned no row");
@@ -68,8 +71,13 @@ public class BookingDao {
 
                 try (PreparedStatement psAudit = conn.prepareStatement(insertAuditSql)) {
                     psAudit.setInt(1, created.getBookingId());
-                    psAudit.setInt(2, staffId);
-                    psAudit.setString(3, auditDetails);
+                    psAudit.setObject(2, staffId, Types.INTEGER);
+                    psAudit.setInt(3, created.getBookingId());
+                    psAudit.setInt(4, created.getMemberId());
+                    psAudit.setInt(5, created.getSessionId());
+                    psAudit.setInt(6, created.getCapacity());
+                    psAudit.setObject(7, created.getSeatNo(), Types.INTEGER);
+                    psAudit.setString(8, created.getStatus());
                     psAudit.executeUpdate();
                 }
 
@@ -83,13 +91,13 @@ public class BookingDao {
                 throw ex;
             }
         } catch (SQLException e) {
-            throw new DataAccessException("Database connection error during createWithAudit", e);
+            throw new DataAccessException("Database connection error during create", e);
         }
     }
 
     public Optional<Booking> findById(int bookingId) {
         String sql = """
-                SELECT booking_id, member_id, session_id, seat_no, status, booked_by, booked_at
+                SELECT booking_id, member_id, session_id, capacity, seat_no, status, booked_at
                 FROM booking
                 WHERE booking_id = ?
                 """;
@@ -106,10 +114,10 @@ public class BookingDao {
 
     public List<Booking> findBySessionId(int sessionId) {
         String sql = """
-                SELECT booking_id, member_id, session_id, seat_no, status, booked_by, booked_at
+                SELECT booking_id, member_id, session_id, capacity, seat_no, status, booked_at
                 FROM booking
                 WHERE session_id = ?
-                ORDER BY seat_no
+                ORDER BY seat_no NULLS LAST, booking_id
                 """;
         List<Booking> bookings = new ArrayList<>();
         try (Connection conn = DbConfig.getConnection();
@@ -126,32 +134,55 @@ public class BookingDao {
         }
     }
 
-    public boolean updateStatusWithAudit(int bookingId, String newStatus, int staffId, String auditDetails) {
-        String updateSql = "UPDATE booking SET status = ? WHERE booking_id = ?";
-        String auditAction = "CANCELLED".equalsIgnoreCase(newStatus) ? "CANCEL" : "UPDATE";
+    public boolean updateSeat(int bookingId, int newSeatNo, Integer staffId) {
+        String selectSql = """
+                SELECT booking_id, member_id, session_id, capacity, seat_no, status, booked_at
+                FROM booking
+                WHERE booking_id = ?
+                FOR UPDATE
+                """;
+        String updateSql = "UPDATE booking SET seat_no = ? WHERE booking_id = ?";
         String auditSql = """
-                INSERT INTO audit_log (booking_id, action, changed_by, details)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO audit_log (booking_id, staff_id, action, old_data, new_data)
+                VALUES (
+                    ?,
+                    ?,
+                    'UPDATE',
+                    jsonb_build_object('seat_no', ?, 'status', ?),
+                    jsonb_build_object('seat_no', ?, 'status', ?)
+                )
                 """;
         try (Connection conn = DbConfig.getConnection()) {
             conn.setAutoCommit(false);
             try {
-                int updatedRows;
-                try (PreparedStatement psUpdate = conn.prepareStatement(updateSql)) {
-                    psUpdate.setString(1, newStatus);
-                    psUpdate.setInt(2, bookingId);
-                    updatedRows = psUpdate.executeUpdate();
+                Booking existing;
+                try (PreparedStatement psSelect = conn.prepareStatement(selectSql)) {
+                    psSelect.setInt(1, bookingId);
+                    try (ResultSet rs = psSelect.executeQuery()) {
+                        if (!rs.next()) {
+                            conn.rollback();
+                            return false;
+                        }
+                        existing = mapRow(rs);
+                    }
                 }
-                if (updatedRows != 1) {
-                    conn.rollback();
-                    return false;
+
+                try (PreparedStatement psUpdate = conn.prepareStatement(updateSql)) {
+                    psUpdate.setInt(1, newSeatNo);
+                    psUpdate.setInt(2, bookingId);
+                    if (psUpdate.executeUpdate() != 1) {
+                        conn.rollback();
+                        return false;
+                    }
                 }
 
                 try (PreparedStatement psAudit = conn.prepareStatement(auditSql)) {
                     psAudit.setInt(1, bookingId);
-                    psAudit.setString(2, auditAction);
-                    psAudit.setInt(3, staffId);
-                    psAudit.setString(4, auditDetails);
+                    psAudit.setObject(2, staffId, Types.INTEGER);
+                    psAudit.setObject(3, existing.getSeatNo(), Types.INTEGER);
+                    psAudit.setString(4, existing.getStatus());
+                    psAudit.setInt(5, newSeatNo);
+                    psAudit.setString(6, existing.getStatus());
                     psAudit.executeUpdate();
                 }
 
@@ -160,23 +191,75 @@ public class BookingDao {
             } catch (Exception ex) {
                 conn.rollback();
                 if (ex instanceof SQLException sqlEx) {
-                    throw new DataAccessException("Transaction rolled back while updating booking: " + sqlEx.getMessage(), sqlEx);
+                    throw new DataAccessException("Transaction rolled back while updating booking seat: " + sqlEx.getMessage(), sqlEx);
                 }
                 throw ex;
             }
         } catch (SQLException e) {
-            throw new DataAccessException("Database connection error during updateStatusWithAudit", e);
+            throw new DataAccessException("Database connection error during updateSeat", e);
         }
     }
 
-    public boolean deleteById(int bookingId) {
-        String sql = "DELETE FROM booking WHERE booking_id = ?";
-        try (Connection conn = DbConfig.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, bookingId);
-            return ps.executeUpdate() == 1;
+    public boolean cancel(int bookingId, Integer staffId) {
+        String selectSql = """
+                SELECT booking_id, member_id, session_id, capacity, seat_no, status, booked_at
+                FROM booking
+                WHERE booking_id = ?
+                FOR UPDATE
+                """;
+        String cancelSql = "UPDATE booking SET status = 'CANCELLED', seat_no = NULL WHERE booking_id = ?";
+        String auditSql = """
+                INSERT INTO audit_log (booking_id, staff_id, action, old_data, new_data)
+                VALUES (
+                    ?,
+                    ?,
+                    'CANCEL',
+                    jsonb_build_object('seat_no', ?, 'status', ?),
+                    jsonb_build_object('seat_no', NULL::int, 'status', 'CANCELLED')
+                )
+                """;
+        try (Connection conn = DbConfig.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                Booking existing;
+                try (PreparedStatement psSelect = conn.prepareStatement(selectSql)) {
+                    psSelect.setInt(1, bookingId);
+                    try (ResultSet rs = psSelect.executeQuery()) {
+                        if (!rs.next()) {
+                            conn.rollback();
+                            return false;
+                        }
+                        existing = mapRow(rs);
+                    }
+                }
+
+                try (PreparedStatement psCancel = conn.prepareStatement(cancelSql)) {
+                    psCancel.setInt(1, bookingId);
+                    if (psCancel.executeUpdate() != 1) {
+                        conn.rollback();
+                        return false;
+                    }
+                }
+
+                try (PreparedStatement psAudit = conn.prepareStatement(auditSql)) {
+                    psAudit.setInt(1, bookingId);
+                    psAudit.setObject(2, staffId, Types.INTEGER);
+                    psAudit.setObject(3, existing.getSeatNo(), Types.INTEGER);
+                    psAudit.setString(4, existing.getStatus());
+                    psAudit.executeUpdate();
+                }
+
+                conn.commit();
+                return true;
+            } catch (Exception ex) {
+                conn.rollback();
+                if (ex instanceof SQLException sqlEx) {
+                    throw new DataAccessException("Transaction rolled back while cancelling booking: " + sqlEx.getMessage(), sqlEx);
+                }
+                throw ex;
+            }
         } catch (SQLException e) {
-            throw new DataAccessException("Failed to delete booking id: " + bookingId, e);
+            throw new DataAccessException("Database connection error during cancel", e);
         }
     }
 
@@ -185,9 +268,9 @@ public class BookingDao {
                 rs.getInt("booking_id"),
                 rs.getInt("member_id"),
                 rs.getInt("session_id"),
-                rs.getInt("seat_no"),
+                rs.getInt("capacity"),
+                rs.getObject("seat_no", Integer.class),
                 rs.getString("status"),
-                rs.getInt("booked_by"),
                 rs.getObject("booked_at", OffsetDateTime.class)
         );
     }

@@ -19,7 +19,7 @@ public class Main {
 
         // Create
         Member createdMember = memberDao.create(
-                new Member("Kwabena Boateng", "kwabena.test@example.com", "0244009988", "ACTIVE")
+                new Member("Kwabena Boateng", "kwabena.test@example.com", "0244009988")
         );
         System.out.println("Created: " + createdMember);
 
@@ -28,8 +28,8 @@ public class Main {
         System.out.println("Read by ID: " + fetchedMember);
 
         // Update
-        boolean updated = memberDao.updatePhoneAndStatus(createdMember.getMemberId(), "0551112233", "PAUSED");
-        System.out.println("Updated phone & status: " + updated + " -> " +
+        boolean updated = memberDao.updatePhone(createdMember.getMemberId(), "0551112233");
+        System.out.println("Updated phone: " + updated + " -> " +
                 memberDao.findById(createdMember.getMemberId()).orElseThrow());
 
         // Delete
@@ -37,38 +37,32 @@ public class Main {
         System.out.println("Deleted temporary member: " + deletedMember);
 
         System.out.println("\n=== 2. BOOKING CRUD & ATOMIC AUDIT LOG DEMO ===");
-        // Create & Delete standalone booking on Session 22 (Feb 28 Virtual Yoga, cap 20)
-        Booking tempBooking = bookingDao.create(new Booking(1, 22, 1, "BOOKED", 2));
-        System.out.println("Created standalone booking: " + tempBooking);
-        boolean deletedBooking = bookingDao.deleteById(tempBooking.getBookingId());
-        System.out.println("Deleted standalone booking: " + deletedBooking);
-
-        // Create with atomic AUDIT_LOG entry on Session 21 (Feb 28 18:00 Yoga, cap 12)
-        Booking auditedBooking = bookingDao.createWithAudit(
-                new Booking(1, 21, 1, "BOOKED", 2),
-                2,
-                "Front desk booked Ama Darko into Session 21 seat 1 via Java DAL"
+        // Session 20 (2025-02-27 07:00 Strength, capacity 8) has 5 confirmed bookings (seats 1..5); seats 6..8 are free.
+        // Staff ID 1 is Esi (FRONT_DESK). Member ID 1 is Ama Darko.
+        Booking createdBooking = bookingDao.create(
+                new Booking(1, 20, 6, "CONFIRMED"),
+                1
         );
-        System.out.println("Created audited booking: " + auditedBooking);
+        System.out.println("Created audited booking: " + createdBooking);
 
-        // Read bookings for Session 21
-        System.out.println("Session 21 bookings count: " + bookingDao.findBySessionId(21).size());
+        // Read bookings for Session 20
+        System.out.println("Session 20 bookings count: " + bookingDao.findBySessionId(20).size());
 
-        // Update status to CANCELLED with atomic AUDIT_LOG entry (frees seat 1)
-        boolean cancelled = bookingDao.updateStatusWithAudit(
-                auditedBooking.getBookingId(),
-                "CANCELLED",
-                2,
-                "Front desk cancelled Session 21 booking via Java DAL"
-        );
+        // Update seat from 6 to 7 with atomic AUDIT_LOG entry
+        boolean movedSeat = bookingDao.updateSeat(createdBooking.getBookingId(), 7, 1);
+        System.out.println("Updated seat to 7: " + movedSeat + " -> " +
+                bookingDao.findById(createdBooking.getBookingId()).orElseThrow());
+
+        // Cancel with atomic AUDIT_LOG entry (sets status='CANCELLED', seat_no=NULL)
+        boolean cancelled = bookingDao.cancel(createdBooking.getBookingId(), 1);
         System.out.println("Cancelled audited booking: " + cancelled + " -> " +
-                bookingDao.findById(auditedBooking.getBookingId()).orElseThrow());
+                bookingDao.findById(createdBooking.getBookingId()).orElseThrow());
 
         System.out.println("\n=== 3. DATABASE CAPACITY ENFORCEMENT PROOF ===");
-        // Session 6 (2025-02-07 12:00 Strength) has capacity 8 and is already full (8/8)
+        // Session 6 (2025-02-07 12:00 Strength) has capacity 8 and is already full (seats 1..8)
         try {
-            bookingDao.create(new Booking(4, 6, 9, "BOOKED", 2));
-            System.err.println("ERROR: Expected PostgreSQL trigger to block seat 9!");
+            bookingDao.create(new Booking(4, 6, 9, "CONFIRMED"), 1);
+            System.err.println("ERROR: Expected PostgreSQL CHECK constraint to block seat 9!");
         } catch (DataAccessException ex) {
             System.out.println("PostgreSQL blocked overbooking as expected -> " + ex.getMessage());
         }
