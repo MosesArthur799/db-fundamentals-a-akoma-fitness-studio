@@ -27,8 +27,8 @@ GROUP BY cs.session_id, c.name, t.full_name, cs.starts_at, cs.capacity
 ORDER BY cs.starts_at;
 
 -- Q2: Trainers ranked by the number of confirmed bookings in their February sessions.
+-- ORDER BY ... DESC puts the most booked trainer first.
 SELECT
-    RANK() OVER (ORDER BY COUNT(b.booking_id) DESC) AS trainer_rank,
     t.full_name AS trainer,
     COUNT(DISTINCT cs.session_id) AS february_sessions,
     COUNT(b.booking_id)           AS february_bookings

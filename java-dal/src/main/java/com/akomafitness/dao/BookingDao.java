@@ -172,7 +172,11 @@ public class BookingDao {
         }
     }
 
-    /** Returns the whole booking row as JSON text (PostgreSQL's to_jsonb), or null if not found. */
+    /**
+     * Returns the whole booking row as JSON text, or null if not found.
+     * to_jsonb(b) is a PostgreSQL function that turns a row into JSON, for example:
+     * {"booking_id": 99, "seat_no": 6, "status": "CONFIRMED", ...}
+     */
     private String getBookingAsJson(Connection conn, int bookingId) throws SQLException {
         String sql = "SELECT to_jsonb(b)::text FROM booking b WHERE b.booking_id = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -187,19 +191,22 @@ public class BookingDao {
     }
 
     /**
-     * Writes one audit_log row: who made the change, which booking, what action,
-     * the row before (oldData) and the row after (read from the booking table now).
+     * Writes one audit_log row: who made the change (staffId), which booking, what action,
+     * the booking before the change (oldData) and the booking after the change (newData).
      */
     private void writeAudit(Connection conn, int staffId, int bookingId, String action, String oldData)
             throws SQLException {
+        // Read the booking as it looks now, after the change.
+        String newData = getBookingAsJson(conn, bookingId);
+
         String sql = "INSERT INTO audit_log (staff_id, table_name, record_id, action, old_data, new_data) "
-                + "SELECT ?, 'booking', ?, ?, CAST(? AS jsonb), to_jsonb(b) FROM booking b WHERE b.booking_id = ?";
+                + "VALUES (?, 'booking', ?, ?, CAST(? AS jsonb), CAST(? AS jsonb))";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, staffId);
             ps.setInt(2, bookingId);
             ps.setString(3, action);
             ps.setString(4, oldData);
-            ps.setInt(5, bookingId);
+            ps.setString(5, newData);
             ps.executeUpdate();
         }
     }
