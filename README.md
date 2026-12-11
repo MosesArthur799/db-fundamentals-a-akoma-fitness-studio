@@ -67,6 +67,9 @@ db-fundamentals-a-akoma-fitness-studio/
 │   │   │   ├── Booking.java
 │   │   │   └── Member.java
 │   │   └── Main.java
+│   ├── src/test/java/com/akomafitness/dao/
+│   │   ├── BookingDaoTest.java
+│   │   └── MemberDaoTest.java
 │   ├── pom.xml
 │   └── README.md
 ├── BUSINESS_QUESTIONS.md
@@ -87,7 +90,7 @@ db-fundamentals-a-akoma-fitness-studio/
 - `Member` (`memberId`, `fullName`, `email`, `phone`) and `Booking` (`bookingId`, `memberId`, `sessionId`, `capacity`, `seatNo`, `status`, `bookedAt`) match the schema columns cleanly with `java.time.OffsetDateTime` for `bookedAt`.
 - `MemberDao` and `BookingDao` execute all queries with `?` placeholders in `PreparedStatement`s inside `try`-with-resources blocks and wrap `SQLException`s in `DataAccessException` with the original cause preserved.
 - `BookingDao` exposes `create`, `findById`, `findBySessionId`, `updateSeat`, and `cancel` (no hard-delete method). `create` inserts the `booking` row (with PostgreSQL's composite FK enforcing `(session_id, capacity)`) and inserts the `audit_log` row (`new_data` JSONB) in a single transaction (`setAutoCommit(false)` / `commit()` / `rollback()`). `updateSeat` and `cancel` share a transactional helper that captures `old_data` and `new_data` JSONB in the same transaction, with `cancel` setting `status = 'CANCELLED'` and `seat_no = NULL` to free the seat while preserving history.
-- `Main` runs a walkthrough of `Member` CRUD, `Booking` CRUD (`create`, `findBySessionId`, `updateSeat`, `cancel`) with atomic audit logging on Session 20 (`2025-02-27 07:00` Strength), and an overbooking attempt on full Session 6 (`2025-02-07 12:00` Strength) that PostgreSQL rejects.
+- `Main` runs a walkthrough of `Member` CRUD, `Booking` CRUD (`create`, `findBySessionId`, `updateSeat`, `cancel`) with atomic audit logging on Session 20 (`2025-02-27 07:00` Strength), and an overbooking attempt on full Session 6 (`2025-02-07 12:00` Strength) that PostgreSQL rejects. Automated JUnit 5 assertions live in `java-dal/src/test/java/com/akomafitness/dao/`.
 
 ---
 
