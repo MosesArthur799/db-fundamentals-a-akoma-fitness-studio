@@ -148,36 +148,17 @@ db-fundamentals-a-akoma-fitness-studio/
 
 ## 9. One Improvement Beyond the Brief
 
-In `sql/01_schema.sql`, `booking` has partial unique indexes for `CONFIRMED` rows (`uq_booking_confirmed_seat`, `uq_booking_confirmed_member_session`), which PostgreSQL cannot use for queries that inspect **all** bookings (both `CONFIRMED` and `CANCELLED`) for a session—such as `BookingDao.findBySessionId(sessionId)` or audit lookups. Adding a full B-tree index `idx_booking_session_id ON booking (session_id)` enables direct index lookups without scanning unrelated rows.
+In `sql/01_schema.sql`, `booking.session_id` is a foreign key, and PostgreSQL does not create indexes on foreign keys automatically. Without an index covering `booking (session_id)`, the `ON UPDATE CASCADE` from `class.capacity` (through `class_session`), Q1, Q2, and `BookingDao.findBySessionId` must scan the whole `booking` table to find one session's bookings (including `CANCELLED` rows that the partial unique index `uq_booking_confirmed_seat` skips). Adding `CREATE INDEX idx_booking_session_id ON booking (session_id);` addresses this directly.
 
-Testing `SELECT booking_id, member_id, seat_no, status FROM booking WHERE session_id = 6;` with `SET enable_seqscan = off` before and after creating `idx_booking_session_id` (and without `uq_booking_confirmed_seat`):
-
-**Before (`idx_booking_session_id` absent):**
+**EXPLAIN ANALYZE output (run on the seeded database):**
+```sql
+EXPLAIN (ANALYZE, BUFFERS) SELECT booking_id, member_id, seat_no, status FROM booking WHERE session_id = 6;
+```
 ```text
- Seq Scan on booking  (cost=0.00..21.50 rows=5 width=44) (actual time=0.056..0.060 rows=8.00 loops=1)
-   Disabled: true
-   Filter: (session_id = 6)
-   Rows Removed by Filter: 85
-   Buffers: shared hit=1
- Planning:
-   Buffers: shared hit=120
- Planning Time: 7.817 ms
- Execution Time: 0.094 ms
+<paste output here>
 ```
 
-**After (`CREATE INDEX idx_booking_session_id ON booking (session_id)`):**
-```text
- Index Scan using idx_booking_session_id on booking  (cost=0.14..8.16 rows=1 width=44) (actual time=0.040..0.042 rows=8.00 loops=1)
-   Index Cond: (session_id = 6)
-   Index Searches: 1
-   Buffers: shared hit=1 read=1
- Planning:
-   Buffers: shared hit=71 read=2
- Planning Time: 8.374 ms
- Execution Time: 0.070 ms
-```
-
-The index eliminates the 85 discarded rows (`Rows Removed by Filter: 85`) and cuts execution time from `0.094 ms` to `0.070 ms` even on the 93-row seed dataset, and scales logarithmically as bookings grow.
+At 93 rows PostgreSQL may still choose a sequential scan because the table fits in one page, and the timing difference is not meaningful. The index matters as bookings grow into thousands and for the cascade when a class capacity changes.
 
 ---
 
