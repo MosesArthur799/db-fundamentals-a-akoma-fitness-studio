@@ -84,12 +84,9 @@ public class BookingDao {
 
                 conn.commit();
                 return created;
-            } catch (Exception ex) {
+            } catch (SQLException ex) {
                 conn.rollback();
-                if (ex instanceof SQLException sqlEx) {
-                    throw new DataAccessException("Transaction rolled back while creating booking: " + sqlEx.getMessage(), sqlEx);
-                }
-                throw ex;
+                throw new DataAccessException("Transaction rolled back while creating booking: " + ex.getMessage(), ex);
             }
         } catch (SQLException e) {
             throw new DataAccessException("Database connection error during create", e);
@@ -190,12 +187,9 @@ public class BookingDao {
 
                 conn.commit();
                 return true;
-            } catch (Exception ex) {
+            } catch (SQLException ex) {
                 conn.rollback();
-                if (ex instanceof SQLException sqlEx) {
-                    throw new DataAccessException("Transaction rolled back while updating booking seat: " + sqlEx.getMessage(), sqlEx);
-                }
-                throw ex;
+                throw new DataAccessException("Transaction rolled back while updating booking seat: " + ex.getMessage(), ex);
             }
         } catch (SQLException e) {
             throw new DataAccessException("Database connection error during updateSeat", e);
@@ -254,12 +248,9 @@ public class BookingDao {
 
                 conn.commit();
                 return true;
-            } catch (Exception ex) {
+            } catch (SQLException ex) {
                 conn.rollback();
-                if (ex instanceof SQLException sqlEx) {
-                    throw new DataAccessException("Transaction rolled back while cancelling booking: " + sqlEx.getMessage(), sqlEx);
-                }
-                throw ex;
+                throw new DataAccessException("Transaction rolled back while cancelling booking: " + ex.getMessage(), ex);
             }
         } catch (SQLException e) {
             throw new DataAccessException("Database connection error during cancel", e);

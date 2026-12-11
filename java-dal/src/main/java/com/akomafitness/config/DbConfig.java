@@ -21,13 +21,13 @@ public final class DbConfig {
         Map<String, String> dotEnv = loadDotEnv();
         String url = getConfigValue("AKOMA_DB_URL", dotEnv, DEFAULT_URL);
         String user = getConfigValue("AKOMA_DB_USER", dotEnv, DEFAULT_USER);
-        String dbCredential = getConfigValue("AKOMA_DB_PASSWORD", dotEnv, null);
-        if (dbCredential == null || dbCredential.isBlank()) {
+        String password = getConfigValue("AKOMA_DB_PASSWORD", dotEnv, null);
+        if (password == null || password.isBlank()) {
             throw new IllegalStateException(
                     "Missing AKOMA_DB_PASSWORD. Set it in .env or as an environment variable before running."
             );
         }
-        return DriverManager.getConnection(url, user, dbCredential);
+        return DriverManager.getConnection(url, user, password);
     }
 
     private static String getConfigValue(String key, Map<String, String> dotEnv, String fallback) {
