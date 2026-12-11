@@ -23,9 +23,10 @@ public class BookingDao {
                 RETURNING booking_id, member_id, session_id, capacity, seat_no, status, booked_at
                 """;
         String insertAuditSql = """
-                INSERT INTO audit_log (booking_id, staff_id, action, old_data, new_data)
+                INSERT INTO audit_log (staff_id, table_name, record_id, action, old_data, new_data)
                 VALUES (
                     ?,
+                    'booking',
                     ?,
                     'INSERT',
                     NULL,
@@ -70,8 +71,8 @@ public class BookingDao {
                 }
 
                 try (PreparedStatement psAudit = conn.prepareStatement(insertAuditSql)) {
-                    psAudit.setInt(1, created.getBookingId());
-                    psAudit.setObject(2, staffId, Types.INTEGER);
+                    psAudit.setObject(1, staffId, Types.INTEGER);
+                    psAudit.setInt(2, created.getBookingId());
                     psAudit.setInt(3, created.getBookingId());
                     psAudit.setInt(4, created.getMemberId());
                     psAudit.setInt(5, created.getSessionId());
@@ -143,9 +144,10 @@ public class BookingDao {
                 """;
         String updateSql = "UPDATE booking SET seat_no = ? WHERE booking_id = ?";
         String auditSql = """
-                INSERT INTO audit_log (booking_id, staff_id, action, old_data, new_data)
+                INSERT INTO audit_log (staff_id, table_name, record_id, action, old_data, new_data)
                 VALUES (
                     ?,
+                    'booking',
                     ?,
                     'UPDATE',
                     jsonb_build_object('seat_no', ?, 'status', ?),
@@ -177,8 +179,8 @@ public class BookingDao {
                 }
 
                 try (PreparedStatement psAudit = conn.prepareStatement(auditSql)) {
-                    psAudit.setInt(1, bookingId);
-                    psAudit.setObject(2, staffId, Types.INTEGER);
+                    psAudit.setObject(1, staffId, Types.INTEGER);
+                    psAudit.setInt(2, bookingId);
                     psAudit.setObject(3, existing.getSeatNo(), Types.INTEGER);
                     psAudit.setString(4, existing.getStatus());
                     psAudit.setInt(5, newSeatNo);
@@ -209,9 +211,10 @@ public class BookingDao {
                 """;
         String cancelSql = "UPDATE booking SET status = 'CANCELLED', seat_no = NULL WHERE booking_id = ?";
         String auditSql = """
-                INSERT INTO audit_log (booking_id, staff_id, action, old_data, new_data)
+                INSERT INTO audit_log (staff_id, table_name, record_id, action, old_data, new_data)
                 VALUES (
                     ?,
+                    'booking',
                     ?,
                     'CANCEL',
                     jsonb_build_object('seat_no', ?, 'status', ?),
@@ -242,8 +245,8 @@ public class BookingDao {
                 }
 
                 try (PreparedStatement psAudit = conn.prepareStatement(auditSql)) {
-                    psAudit.setInt(1, bookingId);
-                    psAudit.setObject(2, staffId, Types.INTEGER);
+                    psAudit.setObject(1, staffId, Types.INTEGER);
+                    psAudit.setInt(2, bookingId);
                     psAudit.setObject(3, existing.getSeatNo(), Types.INTEGER);
                     psAudit.setString(4, existing.getStatus());
                     psAudit.executeUpdate();

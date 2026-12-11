@@ -34,7 +34,7 @@ A normalized PostgreSQL database (`akoma_fitness`) and Java JDBC data-access lay
 | `CLASS_PACK` | `180.00` | `per 10 classes` |
 | `PAY_AS_YOU_GO` | `25.00` | `per class` |
 
-- **Audit trail uses an exclusive arc:** `audit_log` tracks booking and plan-price changes with `CHECK (num_nonnulls(booking_id, plan_price_id) = 1)`, nullable `staff_id`, `changed_at`, `old_data` (`jsonb`), and `new_data` (`jsonb`). The Java DAO layer records every booking create, update, and cancel alongside its `audit_log` entry in a single transaction.
+- **Audit trail:** `audit_log` tracks booking and plan-price changes with `table_name` (`'booking'` or `'plan_price'`), `record_id`, nullable `staff_id`, `changed_at`, `old_data` (`jsonb`), and `new_data` (`jsonb`). `record_id` cannot be a foreign key because it can point to either `booking` or `plan_price`; `table_name` says which. The Java DAO layer records every booking create, update, and cancel alongside its `audit_log` entry in a single transaction.
 - **Legacy CSV anomalies cleaned during migration (`sql/02_seed.sql`):**
   - **Row 94 (`class_bookings.csv`):** Esi Quaye attempted a 9th booking on the `2025-02-07 12:00` Strength session whose capacity was `8`. Excluded from `booking` (seats 1–8 kept).
   - **Row 95 (`class_bookings.csv`):** `KWAME.O@example.com` repeated booking Row 6 (`kwame.o@example.com`, `2025-02-04 12:00` Pilates). Excluded as a duplicate.
@@ -97,7 +97,7 @@ db-fundamentals-a-akoma-fitness-studio/
 | :--- | :--- | :--- |
 | Overbooked classes (9 bookings in an 8-seat Strength class) | Propagate `capacity` via composite FKs (`ON UPDATE CASCADE`), enforce `seat_no BETWEEN 1 AND capacity` for `CONFIRMED` rows, and index active seats uniquely | `sql/01_schema.sql` (`class`, `class_session`, `booking`) |
 | Duplicate bookings via uppercase email (`KWAME.O@example.com`) | Enforce `CHECK (email = lower(email))` + `UNIQUE (email)` and unique confirmed `(member_id, session_id)` | `sql/01_schema.sql` (`member`, `booking`) |
-| Overwriting a member's plan erases billing history | Store half-open `[start_date, end_date)` intervals in `membership` and `plan_price` with `changed_by` / `set_by` | `sql/01_schema.sql`, `sql/03_queries.sql` (Q4, Q5) |
+| Overwriting a member's plan erases billing history | Store half-open `[start_date, end_date)` intervals in `membership` and `plan_price` with `staff_id` | `sql/01_schema.sql`, `sql/03_queries.sql` (Q4, Q5) |
 | Missing `booked_at` timestamps and missing rooms in legacy CSVs | Allow `booked_at` and `room_id` to be `NULL` for imported rows; Q4 falls back to `COALESCE(b.booked_at::date, cs.starts_at::date)` | `sql/01_schema.sql`, `sql/02_seed.sql`, `sql/03_queries.sql` |
 | No record of who created, changed, or cancelled a booking | Write `audit_log` rows (`old_data`, `new_data` JSONB) in the same JDBC transaction as every `BookingDao` mutation | `sql/01_schema.sql` (`audit_log`), `BookingDao.java` |
 
@@ -126,7 +126,7 @@ db-fundamentals-a-akoma-fitness-studio/
 | Member books same session twice | `uq_booking_confirmed_member_session` partial unique index | PostgreSQL | `sql/03_queries.sql` (d) |
 | Uppercase member email | `CHECK (email = lower(email))` | PostgreSQL | `sql/03_queries.sql` (e) |
 | Lowering `class.capacity` below existing seat | `ON UPDATE CASCADE` + `chk_booking_seat_status` | PostgreSQL | `sql/03_queries.sql` (f) |
-| Audit row targets 0 or >1 parent tables | `chk_audit_single_target` (`num_nonnulls(booking_id, plan_price_id) = 1`) | PostgreSQL | `sql/01_schema.sql` |
+| Audit row targets an unsupported table | `CHECK (table_name IN ('booking', 'plan_price'))` | PostgreSQL | `sql/01_schema.sql` |
 | Failure mid-transaction in `BookingDao` | `conn.rollback()` reverts both `booking` and `audit_log` writes | `BookingDao.java` | `BookingDao.create`, `updateSeat`, `cancel` |
 
 ---
@@ -216,6 +216,6 @@ java -cp "java-dal\lib\postgresql-42.7.5.jar;java-dal\out" com.akomafitness.Main
 | Raw CSV files (`data/*.csv`) and design docs (`MODEL.md`, `*.png`) | Kept unchanged | Preserved as immutable source data and pre-coding design record. |
 | 11 members, 20 sessions, 93 bookings, 14 memberships, 3 plans/prices, 6 notes | Cleaned & normalized | Loaded strictly from `data/*.csv` with lowercase emails and sequential seats (`1..N`) per session. |
 | CSV row 94 (overflow booking) & row 95 (duplicate email booking) | Excluded | Enforces capacity and duplicate rules from `MODEL.md` A3 & A4. |
-| 12-table 3NF schema (`sql/01_schema.sql`) | Rebuilt to `MODEL.md` | Enforces capacity, seat uniqueness, lowercase emails, half-open intervals, and exclusive-arc audit log declaratively without triggers. |
+| 12-table 3NF schema (`sql/01_schema.sql`) | Rebuilt to `MODEL.md` | Enforces capacity, seat uniqueness, lowercase emails, half-open intervals, and audit log declaratively without triggers. |
 | Business queries & constraint tests (`sql/03_queries.sql`) | Rebuilt | Answers Q1–Q5 with `LEFT JOIN`, `NOT EXISTS`, and half-open intervals, and proves all 6 invalid mutations fail plus cancellation seat reuse succeeds. |
 | Java JDBC DAL (`java-dal/`) | Updated to `MODEL.md` | Provides parameterized `MemberDao` and transactional `BookingDao` CRUD (`create`, `findById`, `findBySessionId`, `updateSeat`, `cancel`) with `audit_log` writes. |

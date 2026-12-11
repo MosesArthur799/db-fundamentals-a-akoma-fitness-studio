@@ -40,8 +40,8 @@ INSERT INTO plan (plan_id, code, billing_unit) VALUES
     (2, 'CLASS_PACK',    'per 10 classes'),
     (3, 'PAY_AS_YOU_GO', 'per class');
 
--- 5. PLAN_PRICE (MODEL.md A6: initial prices valid from 2025-01-01, set_by NULL)
-INSERT INTO plan_price (plan_price_id, plan_id, price_ghs, valid_from, valid_to, set_by) VALUES
+-- 5. PLAN_PRICE (MODEL.md A6: initial prices valid from 2025-01-01, staff_id NULL)
+INSERT INTO plan_price (plan_price_id, plan_id, price_ghs, valid_from, valid_to, staff_id) VALUES
     (1, 1, 200.00, DATE '2025-01-01', NULL, NULL),
     (2, 2, 180.00, DATE '2025-01-01', NULL, NULL),
     (3, 3,  25.00, DATE '2025-01-01', NULL, NULL);
@@ -49,7 +49,7 @@ INSERT INTO plan_price (plan_price_id, plan_id, price_ghs, valid_from, valid_to,
 -- 6. MEMBERSHIP (MODEL.md A5 & A7: half-open [start_date, end_date), 14 rows)
 -- Plan IDs: 1 = MONTHLY, 2 = CLASS_PACK, 3 = PAY_AS_YOU_GO
 -- Staff IDs: 1 = Esi (FRONT_DESK), 2 = Owner (OWNER)
-INSERT INTO membership (membership_id, member_id, plan_id, start_date, end_date, changed_by) VALUES
+INSERT INTO membership (membership_id, member_id, plan_id, start_date, end_date, staff_id) VALUES
     -- Ama Darko
     ( 1,  1, 1, DATE '2025-01-01', NULL,              NULL),
     -- Kwame Owusu: PAY_AS_YOU_GO -> MONTHLY on 2025-02-10 by Esi
