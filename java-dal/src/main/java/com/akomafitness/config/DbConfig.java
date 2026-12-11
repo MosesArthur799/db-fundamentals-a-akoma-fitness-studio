@@ -14,6 +14,7 @@ import java.util.logging.Logger;
 
 public final class DbConfig {
     private static final Logger LOGGER = Logger.getLogger(DbConfig.class.getName());
+    // Local development fallbacks only; production deployments must override AKOMA_DB_URL and AKOMA_DB_USER.
     private static final String DEFAULT_URL = "jdbc:postgresql://localhost:5432/akoma_fitness";
     private static final String DEFAULT_USER = "postgres";
 

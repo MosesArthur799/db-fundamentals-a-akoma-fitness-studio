@@ -31,7 +31,10 @@ public class MemberDao {
                 throw new IllegalStateException("Insert into member returned no row");
             }
         } catch (SQLException e) {
-            throw new DataAccessException("Failed to create member: " + member.getEmail(), e);
+            throw new DataAccessException(
+                    "Failed to create member (SQLState=" + e.getSQLState() + ")",
+                    e
+            );
         }
     }
 
@@ -57,7 +60,10 @@ public class MemberDao {
                 return rs.next() ? Optional.of(mapRow(rs)) : Optional.empty();
             }
         } catch (SQLException e) {
-            throw new DataAccessException("Failed to find member by email: " + email, e);
+            throw new DataAccessException(
+                    "Failed to find member by email (SQLState=" + e.getSQLState() + ")",
+                    e
+            );
         }
     }
 
