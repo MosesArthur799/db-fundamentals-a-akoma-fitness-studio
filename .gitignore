@@ -1,5 +1,7 @@
 *.db
 *.sqlite
+.env
+.env.local
 .idea/
 .vscode/
 .DS_Store
@@ -7,4 +9,3 @@
 # Java build output
 java-dal/out/
 java-dal/target/
-

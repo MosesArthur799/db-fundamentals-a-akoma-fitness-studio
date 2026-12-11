@@ -83,7 +83,7 @@ db-fundamentals-a-akoma-fitness-studio/
 **Database Layer (`sql/`):** `01_schema.sql` creates 12 normalized tables (`staff`, `member`, `member_note`, `trainer`, `plan`, `plan_price`, `membership`, `class`, `room`, `class_session`, `booking`, `audit_log`). All integrity rules are enforced declaratively inside PostgreSQL so any client—SQL script, admin tool, or Java app—is subject to the exact same constraints.
 
 **Java Data-Access Layer (`java-dal/`):**
-- `DbConfig` opens JDBC connections using environment variables (`AKOMA_DB_URL`, `AKOMA_DB_USER`, `AKOMA_DB_PASSWORD`), requiring `AKOMA_DB_PASSWORD` from the environment and defaulting URL/user to `jdbc:postgresql://localhost:5432/akoma_fitness` and `postgres`.
+- `DbConfig` opens JDBC connections using environment variables (`AKOMA_DB_URL`, `AKOMA_DB_USER`, `AKOMA_DB_PASSWORD`) or a gitignored local `.env` file, requiring `AKOMA_DB_PASSWORD` and defaulting URL/user to `jdbc:postgresql://localhost:5432/akoma_fitness` and `postgres`.
 - `Member` (`memberId`, `fullName`, `email`, `phone`) and `Booking` (`bookingId`, `memberId`, `sessionId`, `capacity`, `seatNo`, `status`, `bookedAt`) match the schema columns cleanly with `java.time.OffsetDateTime` for `bookedAt`.
 - `MemberDao` and `BookingDao` execute all queries with `?` placeholders in `PreparedStatement`s inside `try`-with-resources blocks and wrap `SQLException`s in `DataAccessException` with the original cause preserved.
 - `BookingDao` exposes `create`, `findById`, `findBySessionId`, `updateSeat`, and `cancel` (no hard-delete method). `create` looks up the session's `capacity` from `class_session`, inserts the `booking` row, and inserts the `audit_log` row (`new_data` JSONB) in a single transaction (`setAutoCommit(false)` / `commit()` / `rollback()`). `updateSeat` and `cancel` capture `old_data` and `new_data` JSONB in the same transaction, with `cancel` setting `status = 'CANCELLED'` and `seat_no = NULL` to free the seat while preserving history.
@@ -196,12 +196,11 @@ psql -U postgres -d akoma_fitness -f sql/03_queries.sql
 ```
 
 ### Step 2: Compile and Run the Java DAL Demo
-Set `AKOMA_DB_PASSWORD` in your environment, compile, and run `com.akomafitness.Main`:
+Copy `.env.example` to `.env` (gitignored, never committed) and set `AKOMA_DB_PASSWORD` there, or set the environment variables in your shell, then compile and run `com.akomafitness.Main`:
 
 ```powershell
-$env:AKOMA_DB_URL = "jdbc:postgresql://localhost:5432/akoma_fitness"
-$env:AKOMA_DB_USER = "postgres"
-$env:AKOMA_DB_PASSWORD = "<your-postgres-password>"
+Copy-Item .env.example .env
+# Edit .env locally with your PostgreSQL password
 
 New-Item -ItemType Directory -Force -Path "java-dal\out" | Out-Null
 javac -cp "java-dal\lib\postgresql-42.7.5.jar" -d "java-dal\out" (Get-ChildItem -Path "java-dal\src\main\java" -Recurse -Filter "*.java").FullName
