@@ -9,8 +9,11 @@ import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 public final class DbConfig {
+    private static final Logger LOGGER = Logger.getLogger(DbConfig.class.getName());
     private static final String DEFAULT_URL = "jdbc:postgresql://localhost:5432/akoma_fitness";
     private static final String DEFAULT_USER = "postgres";
 
@@ -65,8 +68,8 @@ public final class DbConfig {
                         }
                         values.putIfAbsent(key, val);
                     }
-                } catch (IOException ignored) {
-                    // Fall back to process environment variables if .env cannot be read
+                } catch (IOException ex) {
+                    LOGGER.log(Level.WARNING, "Failed to read .env file at " + path + "; falling back to environment variables", ex);
                 }
                 break;
             }

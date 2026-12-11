@@ -74,7 +74,11 @@ public class BookingDao {
                 return created;
             } catch (SQLException ex) {
                 conn.rollback();
-                throw new DataAccessException("Transaction rolled back while creating booking: " + ex.getMessage(), ex);
+                throw new DataAccessException(
+                        "Failed to create booking for session " + booking.getSessionId()
+                                + " (SQLState=" + ex.getSQLState() + ")",
+                        ex
+                );
             }
         } catch (SQLException e) {
             throw new DataAccessException("Database connection error during create", e);
@@ -195,7 +199,8 @@ public class BookingDao {
             } catch (SQLException ex) {
                 conn.rollback();
                 throw new DataAccessException(
-                        "Transaction rolled back during booking " + auditAction + ": " + ex.getMessage(),
+                        "Failed to " + auditAction.toLowerCase() + " booking id: " + bookingId
+                                + " (SQLState=" + ex.getSQLState() + ")",
                         ex
                 );
             }
