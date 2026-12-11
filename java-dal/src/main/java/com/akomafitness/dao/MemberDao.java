@@ -107,7 +107,7 @@ public class MemberDao {
 
     private Member mapRow(ResultSet rs) throws SQLException {
         return new Member(
-                rs.getInt("member_id"),
+                rs.getObject("member_id", Integer.class),
                 rs.getString("full_name"),
                 rs.getString("email"),
                 rs.getString("phone")
