@@ -48,6 +48,8 @@ public final class DbConfig {
 
     private static Map<String, String> loadDotEnv() {
         Map<String, String> values = new HashMap<>();
+        // Expects working directory to be either the repository root (.env) or java-dal/ (../.env);
+        // process environment variables take precedence if set.
         Path[] candidates = { Path.of(".env"), Path.of("..", ".env") };
         for (Path path : candidates) {
             if (Files.isRegularFile(path)) {

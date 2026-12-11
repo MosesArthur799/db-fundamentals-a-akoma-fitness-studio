@@ -177,7 +177,7 @@ At 93 rows PostgreSQL may still choose a sequential scan because the table fits 
 
 - **Database:** PostgreSQL 18 (15+ compatible)
 - **Java:** Java 21 (compile with `javac --release 21`)
-- **JDBC Driver:** `org.postgresql:postgresql:42.7.5` (included at `java-dal/lib/postgresql-42.7.5.jar`)
+- **JDBC Driver:** PostgreSQL JDBC driver (single source of truth in `java-dal/pom.xml`, bundled under `java-dal/lib/` for direct `javac`/`java` runs)
 
 ### Step 1: Build, Seed, and Query the Database
 ```powershell
@@ -195,8 +195,8 @@ Copy-Item .env.example .env
 # Edit .env locally with your PostgreSQL password
 
 New-Item -ItemType Directory -Force -Path "java-dal\out" | Out-Null
-javac --release 21 -cp "java-dal\lib\postgresql-42.7.5.jar" -d "java-dal\out" (Get-ChildItem -Path "java-dal\src\main\java" -Recurse -Filter "*.java").FullName
-java -cp "java-dal\lib\postgresql-42.7.5.jar;java-dal\out" com.akomafitness.Main
+javac --release 21 -cp "java-dal\lib\*" -d "java-dal\out" (Get-ChildItem -Path "java-dal\src\main\java" -Recurse -Filter "*.java").FullName
+java -cp "java-dal\lib\*;java-dal\out" com.akomafitness.Main
 ```
 
 ---

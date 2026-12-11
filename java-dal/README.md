@@ -2,6 +2,7 @@
 
 ## Prerequisites
 - Java 21 (compile with `javac --release 21`)
+- PostgreSQL JDBC driver (single source of truth in `java-dal/pom.xml`, bundled under `java-dal/lib/`)
 - Running PostgreSQL instance loaded with `sql/01_schema.sql` and `sql/02_seed.sql`
 
 ## Configuration (`.env` or Environment Variables)
@@ -11,8 +12,9 @@ Copy `.env.example` at the repository root to `.env` (gitignored) and set your c
 - `AKOMA_DB_USER` (optional, defaults to `postgres`)
 
 ## Compile & Run (Windows PowerShell)
+Run from the repository root (or from `java-dal/`; `DbConfig` checks `.env` and `../.env`):
 ```powershell
 New-Item -ItemType Directory -Force -Path "java-dal\out" | Out-Null
-javac --release 21 -cp "java-dal\lib\postgresql-42.7.5.jar" -d "java-dal\out" (Get-ChildItem -Path "java-dal\src\main\java" -Recurse -Filter "*.java").FullName
-java -cp "java-dal\lib\postgresql-42.7.5.jar;java-dal\out" com.akomafitness.Main
+javac --release 21 -cp "java-dal\lib\*" -d "java-dal\out" (Get-ChildItem -Path "java-dal\src\main\java" -Recurse -Filter "*.java").FullName
+java -cp "java-dal\lib\*;java-dal\out" com.akomafitness.Main
 ```
